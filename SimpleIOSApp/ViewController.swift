@@ -1,70 +1,371 @@
 import UIKit
+import Speech
+import AVFoundation
 
 class ViewController: UIViewController {
     
-    private let welcomeLabel: UILabel = {
+    // MARK: - UI Components
+    private let titleLabel: UILabel = {
         let label = UILabel()
         label.translatesAutoresizingMaskIntoConstraints = false
-        label.text = "Welcome to Simple iOS App!"
-        label.font = UIFont.systemFont(ofSize: 24, weight: .bold)
+        label.text = "Voice to Text"
+        label.font = UIFont.systemFont(ofSize: 28, weight: .bold)
         label.textAlignment = .center
         label.numberOfLines = 0
         return label
     }()
     
-    private let counterLabel: UILabel = {
+    private let instructionLabel: UILabel = {
         let label = UILabel()
         label.translatesAutoresizingMaskIntoConstraints = false
-        label.text = "0"
-        label.font = UIFont.systemFont(ofSize: 48, weight: .bold)
+        label.text = "Tap the microphone button and speak"
+        label.font = UIFont.systemFont(ofSize: 16, weight: .medium)
         label.textAlignment = .center
+        label.textColor = .systemGray
+        label.numberOfLines = 0
         return label
     }()
     
-    private let incrementButton: UIButton = {
+    private let recordButton: UIButton = {
         let button = UIButton(type: .system)
         button.translatesAutoresizingMaskIntoConstraints = false
-        button.setTitle("Increment", for: .normal)
-        button.titleLabel?.font = UIFont.systemFont(ofSize: 18)
+        button.setTitle("🎤", for: .normal)
+        button.titleLabel?.font = UIFont.systemFont(ofSize: 48)
         button.backgroundColor = .systemBlue
         button.setTitleColor(.white, for: .normal)
-        button.layer.cornerRadius = 10
+        button.layer.cornerRadius = 50
+        button.layer.shadowColor = UIColor.black.cgColor
+        button.layer.shadowOpacity = 0.2
+        button.layer.shadowOffset = CGSize(width: 0, height: 4)
+        button.layer.shadowRadius = 8
         return button
     }()
     
-    private var counter = 0
+    private let statusLabel: UILabel = {
+        let label = UILabel()
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.text = "Ready to record"
+        label.font = UIFont.systemFont(ofSize: 14, weight: .medium)
+        label.textAlignment = .center
+        label.textColor = .systemGray2
+        return label
+    }()
     
+    private let textView: UITextView = {
+        let textView = UITextView()
+        textView.translatesAutoresizingMaskIntoConstraints = false
+        textView.font = UIFont.systemFont(ofSize: 16)
+        textView.backgroundColor = .systemBackground
+        textView.layer.borderColor = UIColor.systemGray4.cgColor
+        textView.layer.borderWidth = 1
+        textView.layer.cornerRadius = 12
+        textView.text = "Your transcribed text will appear here..."
+        textView.textColor = .placeholderText
+        textView.isEditable = false
+        textView.textContainerInset = UIEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
+        return textView
+    }()
+    
+    private let clearButton: UIButton = {
+        let button = UIButton(type: .system)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.setTitle("Clear Text", for: .normal)
+        button.titleLabel?.font = UIFont.systemFont(ofSize: 16, weight: .medium)
+        button.backgroundColor = .systemGray5
+        button.setTitleColor(.label, for: .normal)
+        button.layer.cornerRadius = 8
+        return button
+    }()
+    
+    // MARK: - Speech Recognition Properties
+    private let speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
+    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var recognitionTask: SFSpeechRecognitionTask?
+    private let audioEngine = AVAudioEngine()
+    
+    private var isRecording = false
+    
+    // MARK: - Convex Integration
+    private var convexManager: ConvexManager?
+    private var currentTranscriptionText: String = ""
+    private var hasSubmittedToConvex: Bool = false
+    
+    // MARK: - Lifecycle
     override func viewDidLoad() {
         super.viewDidLoad()
         setupUI()
+        setupConvex()
+        requestPermissions()
     }
     
+    // MARK: - Convex Setup
+    private func setupConvex() {
+        // Initialize Convex manager with deployment URL from Config
+        if Config.convexDeploymentURL != "https://your-deployment-url.convex.cloud" {
+            convexManager = ConvexManager(deploymentUrl: Config.convexDeploymentURL)
+            print("Convex initialized with URL: \(Config.convexDeploymentURL)")
+        } else {
+            print("⚠️ Convex not initialized. Please update Config.convexDeploymentURL with your actual deployment URL.")
+            print("Run 'npx convex dev' to get your deployment URL.")
+        }
+    }
+    
+    // MARK: - UI Setup
     private func setupUI() {
         view.backgroundColor = .systemBackground
         
-        view.addSubview(welcomeLabel)
-        view.addSubview(counterLabel)
-        view.addSubview(incrementButton)
+        view.addSubview(titleLabel)
+        view.addSubview(instructionLabel)
+        view.addSubview(recordButton)
+        view.addSubview(statusLabel)
+        view.addSubview(textView)
+        view.addSubview(clearButton)
         
-        incrementButton.addTarget(self, action: #selector(incrementCounter), for: .touchUpInside)
+        recordButton.addTarget(self, action: #selector(recordButtonTapped), for: .touchUpInside)
+        clearButton.addTarget(self, action: #selector(clearButtonTapped), for: .touchUpInside)
         
         NSLayoutConstraint.activate([
-            welcomeLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 40),
-            welcomeLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
-            welcomeLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            // Title
+            titleLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 20),
+            titleLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            titleLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
             
-            counterLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            counterLabel.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            // Instruction
+            instructionLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 8),
+            instructionLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            instructionLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
             
-            incrementButton.topAnchor.constraint(equalTo: counterLabel.bottomAnchor, constant: 40),
-            incrementButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            incrementButton.widthAnchor.constraint(equalToConstant: 200),
-            incrementButton.heightAnchor.constraint(equalToConstant: 50)
+            // Record Button
+            recordButton.topAnchor.constraint(equalTo: instructionLabel.bottomAnchor, constant: 40),
+            recordButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            recordButton.widthAnchor.constraint(equalToConstant: 100),
+            recordButton.heightAnchor.constraint(equalToConstant: 100),
+            
+            // Status Label
+            statusLabel.topAnchor.constraint(equalTo: recordButton.bottomAnchor, constant: 16),
+            statusLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            statusLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            
+            // Text View
+            textView.topAnchor.constraint(equalTo: statusLabel.bottomAnchor, constant: 30),
+            textView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            textView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            textView.bottomAnchor.constraint(equalTo: clearButton.topAnchor, constant: -20),
+            
+            // Clear Button
+            clearButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            clearButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            clearButton.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -20),
+            clearButton.heightAnchor.constraint(equalToConstant: 50)
         ])
     }
     
-    @objc private func incrementCounter() {
-        counter += 1
-        counterLabel.text = "\(counter)"
+    // MARK: - Permissions
+    private func requestPermissions() {
+        SFSpeechRecognizer.requestAuthorization { [weak self] authStatus in
+            DispatchQueue.main.async {
+                switch authStatus {
+                case .authorized:
+                    self?.requestMicrophonePermission()
+                case .denied, .restricted, .notDetermined:
+                    self?.showPermissionAlert(title: "Speech Recognition Permission", message: "Please enable speech recognition in Settings to use this feature.")
+                @unknown default:
+                    break
+                }
+            }
+        }
+    }
+    
+    private func requestMicrophonePermission() {
+        AVAudioSession.sharedInstance().requestRecordPermission { [weak self] granted in
+            DispatchQueue.main.async {
+                if !granted {
+                    self?.showPermissionAlert(title: "Microphone Permission", message: "Please enable microphone access in Settings to use voice input.")
+                }
+            }
+        }
+    }
+    
+    private func showPermissionAlert(title: String, message: String) {
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Settings", style: .default) { _ in
+            if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
+                UIApplication.shared.open(settingsURL)
+            }
+        })
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        present(alert, animated: true)
+    }
+    
+    // MARK: - Speech Recognition
+    @objc private func recordButtonTapped() {
+        if isRecording {
+            stopRecording()
+        } else {
+            startRecording()
+        }
+    }
+    
+    private func startRecording() {
+        // Reset submission flag for new recording
+        hasSubmittedToConvex = false
+        currentTranscriptionText = ""
+        
+        // Cancel any existing task
+        recognitionTask?.cancel()
+        recognitionTask = nil
+        
+        // Configure audio session
+        let audioSession = AVAudioSession.sharedInstance()
+        do {
+            try audioSession.setCategory(.record, mode: .measurement, options: .duckOthers)
+            try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
+        } catch {
+            print("Audio session setup failed: \(error)")
+            return
+        }
+        
+        // Create recognition request
+        recognitionRequest = SFSpeechAudioBufferRecognitionRequest()
+        guard let recognitionRequest = recognitionRequest else {
+            print("Unable to create recognition request")
+            return
+        }
+        
+        recognitionRequest.shouldReportPartialResults = true
+        
+        // Create recognition task
+        recognitionTask = speechRecognizer?.recognitionTask(with: recognitionRequest) { [weak self] result, error in
+            DispatchQueue.main.async {
+                if let result = result {
+                    let transcribedText = result.bestTranscription.formattedString
+                    self?.updateTextView(with: transcribedText)
+                    
+                    // Store the current transcription for sending to Convex
+                    self?.currentTranscriptionText = transcribedText
+                    
+                    // If it's a final result, send to Convex (only once)
+                    if result.isFinal && self?.hasSubmittedToConvex == false {
+                        self?.sendTranscriptionToConvex(transcribedText)
+                        self?.hasSubmittedToConvex = true
+                    }
+                }
+                
+                if error != nil || result?.isFinal == true {
+                    self?.stopRecording()
+                }
+            }
+        }
+        
+        // Start audio engine
+        let inputNode = audioEngine.inputNode
+        let recordingFormat = inputNode.outputFormat(forBus: 0)
+        
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { buffer, _ in
+            recognitionRequest.append(buffer)
+        }
+        
+        audioEngine.prepare()
+        
+        do {
+            try audioEngine.start()
+            isRecording = true
+            updateUI(recording: true)
+        } catch {
+            print("Audio engine start failed: \(error)")
+        }
+    }
+    
+    private func stopRecording() {
+        audioEngine.stop()
+        audioEngine.inputNode.removeTap(onBus: 0)
+        
+        recognitionRequest?.endAudio()
+        recognitionRequest = nil
+        recognitionTask = nil
+        
+        isRecording = false
+        updateUI(recording: false)
+        
+        // Send final transcription to Convex if we have text and haven't sent yet
+        if !currentTranscriptionText.isEmpty && !hasSubmittedToConvex {
+            sendTranscriptionToConvex(currentTranscriptionText)
+            hasSubmittedToConvex = true
+        }
+    }
+    
+    private func updateTextView(with text: String) {
+        if textView.textColor == .placeholderText {
+            textView.text = ""
+            textView.textColor = .label
+        }
+        textView.text = text
+    }
+    
+    private func updateUI(recording: Bool) {
+        if recording {
+            recordButton.setTitle("⏹", for: .normal)
+            recordButton.backgroundColor = .systemRed
+            statusLabel.text = "Recording... Tap to stop"
+            statusLabel.textColor = .systemRed
+        } else {
+            recordButton.setTitle("🎤", for: .normal)
+            recordButton.backgroundColor = .systemBlue
+            statusLabel.text = "Ready to record"
+            statusLabel.textColor = .systemGray2
+        }
+    }
+    
+    @objc private func clearButtonTapped() {
+        textView.text = "Your transcribed text will appear here..."
+        textView.textColor = .placeholderText
+        currentTranscriptionText = ""
+        hasSubmittedToConvex = false
+    }
+    
+    // MARK: - Convex Integration Methods
+    
+    private func sendTranscriptionToConvex(_ text: String) {
+        guard let convexManager = convexManager, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            print("ConvexManager not initialized or text is empty")
+            return
+        }
+        
+        // Send to Convex asynchronously
+        Task {
+            do {
+                try await convexManager.sendSTTText(text)
+                print("Successfully sent transcription to Convex: \(text.prefix(50))...")
+                
+                DispatchQueue.main.async {
+                    // Optional: Show success indicator
+                    self.statusLabel.text = "Text saved to database"
+                    
+                    // Reset status after 2 seconds
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                        if !self.isRecording {
+                            self.statusLabel.text = "Ready to record"
+                        }
+                    }
+                }
+                
+            } catch {
+                print("Failed to send transcription to Convex: \(error)")
+                
+                DispatchQueue.main.async {
+                    // Optional: Show error indicator
+                    self.statusLabel.text = "Failed to save to database"
+                    self.statusLabel.textColor = .systemRed
+                    
+                    // Reset status after 3 seconds
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+                        self.statusLabel.textColor = .systemGray2
+                        if !self.isRecording {
+                            self.statusLabel.text = "Ready to record"
+                        }
+                    }
+                }
+            }
+        }
     }
 }
