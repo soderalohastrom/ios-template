@@ -334,8 +334,19 @@ class ViewController: UIViewController {
         // Send to Convex asynchronously
         Task {
             do {
-                try await convexManager.sendSTTText(text)
-                print("Successfully sent transcription to Convex: \(text.prefix(50))...")
+                let thoughtId = try await convexManager.addThought(with: text)
+                print("Successfully sent transcription to Convex. thoughtId=\(thoughtId). Text: \(text.prefix(50))...")
+                
+                // Optional verification: fetch and print recent thoughts (limit 10)
+                do {
+                    let thoughts = try await convexManager.getRecentThoughts(limit: 10)
+                    print("Recent thoughts (\(thoughts.count)):")
+                    for t in thoughts.prefix(10) {
+                        print("- [\(t.id)] \(t.content)")
+                    }
+                } catch {
+                    print("Fetching recent thoughts failed: \(error)")
+                }
                 
                 DispatchQueue.main.async {
                     // Optional: Show success indicator

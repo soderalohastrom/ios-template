@@ -1,0 +1,190 @@
+Suggested file contents for ROADMAP.txt:
+
+Title: HuiHui iOS App – STT → Convex Integration Roadmap
+
+Context
+• Repo (fork): https://github.com/soderalohastrom/ios-template
+• Local path: /Users/soderstrom/2025/july/ios-template/
+• App target: SimpleIOSApp
+• Dev Convex URL (confirmed): https://wooden-bobcat-565.convex.cloud
+• Core functions: thoughts:addThought, thoughts:getRecentThoughts
+• Response shapes: addThought returns raw JSON string (thoughtId). getRecentThoughts returns raw JSON array of thought objects (see API spec below).
+• Wake words: “HuiHui” (start session), “Pau” (end chunk), “Pau Hana” (end session)
+
+Milestones
+M1: Basic STT → Convex (Happy Path)
+Goal: Send final STT result to Convex Dev and verify in DB.
+
+Tasks:
+• Ensure Config uses https://wooden-bobcat-565.convex.cloud
+• Replace ConvexManager.swift􀰓 to:
+   • POST /api/mutation with path "thoughts:addThought" and args = AddThoughtRequest
+   • Decode mutation response as raw JSON string (thoughtId)
+   • POST /api/query with path "thoughts:getRecentThoughts" and args = GetRecentThoughtsRequest
+   • Decode query response as [ConvexThought]
+• Temporary session:
+   • sessionId = "session-(msSinceEpoch)"
+   • sessionStart = current ms
+   • relativePosition increments per send
+   • wakeWord default "Pau"
+   • isRealTime = true
+• ViewController: on final STT result, call ConvexManager.addThought(with: text)
+• Info.plist: Verify NSMicrophoneUsageDescription, NSSpeechRecognitionUsageDescription
+• Verification: print thoughtId; run a query to fetch recent thoughts.
+
+Git:
+• Branch: feat/m1-stt-convex
+• Commit: feat(m1): STT → Convex addThought + getRecentThoughts
+• Tag: v0.1.0-m1
+
+M2: Thought Retrieval UI
+Goal: Validate round-trip with a simple list view (modal/table) showing recent thoughts.
+
+Tasks:
+• Add a “History” button to present a table of recent thoughts (content + createdAt, maybe color).
+• Use ConvexManager.getRecentThoughts(limit: 10).
+• Basic error display.
+
+Git:
+• Branch: feat/m2-history-ui
+• Commit: feat(m2): recent thoughts list UI
+• Tag: v0.2.0-m2
+
+M3: Session Management (No Wake Words Yet)
+Goal: Manage session lifecycle and relativePosition robustly.
+
+Tasks:
+• Add SessionManager with:
+   • startSession(location?: String, mood?: String)
+   • createSessionContext(wakeWord: String) -> SessionContext (increments relativePosition)
+   • endSession()
+   • exposes hasActiveSession
+• Change ConvexManager.addThought to accept an explicit SessionContext (from SessionManager).
+• Temporary UI buttons: Start Session / End Session.
+
+Git:
+• Branch: feat/m3-session-manager
+• Commit: feat(m3): session manager & sessionContext integration
+• Tag: v0.3.0-m3
+
+M4: Wake Words (HuiHui, Pau, Pau Hana)
+Goal: Drive sessions and sends via wake words parsed from transcription.
+
+Tasks:
+• Detect wake words from transcription; clean the wake word from text.
+• Flow:
+   • “HuiHui” → start session, send cleaned text with wakeWord "HuiHui"
+   • “Pau” → send cleaned text with wakeWord "Pau"
+   • “Pau Hana” → send cleaned text with wakeWord "Pau Hana”, then end session
+• Heuristics:
+   • referencesPrevious(text) — simple prefix checks (“that”, “this”, “also”, etc.)
+   • pauseBefore — optional constant or measured gaps later
+
+Git:
+• Branch: feat/m4-wake-words
+• Commit: feat(m4): wake word detection & session lifecycle
+• Tag: v0.4.0-m4
+
+M5: Real-time Updates via Short Polling
+Goal: Simulate subscription with periodic polling by sessionId.
+
+Tasks:
+• ConvexManager: startRealTimeUpdates(sessionId:), stopRealTimeUpdates()
+• Poll every 1s getRecentThoughts(sessionId, limit=10), filter using last receivedAt
+• Provide delegate/closure to emit new thoughts to UI.
+
+Git:
+• Branch: feat/m5-polling
+• Commit: feat(m5): short polling for real-time updates
+• Tag: v0.5.0-m5
+
+M6: AI Fields Surfacing (When Backend Ready)
+Goal: Display emotionalContext, hawaiianZone, isActionable, entities, etc.
+
+Tasks:
+• Extend the Thought list cell to show zone, badges, and color.
+• Optional: filters for actionable thoughts or zones.
+
+Git:
+• Branch: feat(m6)-ai-fields
+• Commit: feat(m6): AI fields surfaced in UI
+• Tag: v0.6.0-m6
+
+API Models (Confirmed)
+Request:
+• AddThoughtRequest: content, sessionContext, pauseBefore?, referencesPrevious?
+• SessionContext: sessionId, sessionStart (ms, Int64), relativePosition, location?, mood?, wakeWord, isRealTime, batchGroup?
+• GetRecentThoughtsRequest: sessionId?, limit?
+
+Response:
+ConvexThought (CodingKeys):
+• id: "_id" (String)
+• creationTime: "_creationTime" (Double)
+• content: String
+• createdAt: String (ISO 8601)
+• receivedAt: Int64
+• processedAt: Int64
+• sessionContext: SessionContext
+• type: String
+• color: String
+• location: String
+• position: { x: Int, y: Int }
+Optional:
+• emotionalContext: { statedEmotion?, actualEmotion?, authenticity?, intensity?, deflectionPattern?, socialAnxiety? }
+• hawaiianZone?: "Mauka" | "Kula" | "Makai" | "Kapu"
+• zoneConfidence?: Double
+• isActionable?: Bool
+• actionableConfidence?: Double
+• intentType?: String
+• entities?: [Entity { text, type, startChar, endChar, confidence }]
+• pauseBefore?: Double
+• referencesPrevious?: Bool
+
+Endpoints:
+• Mutation URL: {baseURL}/api/mutation with payload { path: "thoughts:addThought", args: AddThoughtRequest, format: "json" }
+• Query URL: {baseURL}/api/query with payload { path: "thoughts:getRecentThoughts", args: GetRecentThoughtsRequest, format: "json" }
+• Mutation response: raw JSON string (thoughtId)
+• Query response: raw JSON array of ConvexThought
+
+Verification Checklists
+M1 Verify:
+• Build succeeds.
+• Tap mic, speak, stop.
+• Returned thoughtId printed in console.
+• Call getRecentThoughts(limit: 10), see thoughts in console.
+
+M2 Verify:
+• History view shows recent thoughts.
+• Errors display gracefully.
+
+M3 Verify:
+• Start session → multiple sends increment relativePosition.
+• End session resets state.
+
+M4 Verify:
+• Saying “HuiHui” starts session.
+• Saying “Pau” sends thought chunk.
+• Saying “Pau Hana” sends and ends session.
+
+M5 Verify:
+• Polling starts with sessionId.
+• New thoughts appear live without manual refresh.
+
+M6 Verify:
+• AI fields appear when backend provides them.
+
+Git Workflow Notes
+• Current branch: feat/m1-stt-convex
+• Typical loop:
+git status
+git add .
+git commit -m "feat(m1): STT → Convex integration"
+git push origin feat/m1-stt-convex
+• Tagging:
+git tag v0.1.0-m1
+git push origin v0.1.0-m1
+• Sync upstream later:
+git fetch upstream
+git checkout main
+git merge upstream/main
+git push origin main

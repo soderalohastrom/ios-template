@@ -3,10 +3,8 @@ import Foundation
 struct Config {
     // MARK: - Convex Configuration
     
-    /// Your Convex deployment URL
-    /// This matches the deployment URL from the React Native 'Olelo Ki'i app
-    /// for seamless integration with the Hui Hui Mana'o system
-    static let convexDeploymentURL = "https://accomplished-sandpiper-754.convex.cloud"
+    /// Your Convex deployment URL (Roadmap confirmed Dev URL)
+    static let convexDeploymentURL = "https://wooden-bobcat-565.convex.cloud"
     
     // MARK: - Development vs Production
     

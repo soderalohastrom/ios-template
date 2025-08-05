@@ -5,8 +5,11 @@ import UIKit
 class ConvexManager: ObservableObject {
     private let deploymentUrl: String
     private let session: URLSession
-    private let deviceId: String
-    private let sessionId: String
+    
+    // Temporary M1 session state (synthesized in manager)
+    private let sessionStartMs: Int64
+    private let synthesizedSessionId: String
+    private var relativePosition: Int = 0
     
     @Published var isConnected = false
     @Published var lastError: String?
@@ -15,11 +18,10 @@ class ConvexManager: ObservableObject {
         self.deploymentUrl = deploymentUrl
         self.session = URLSession.shared
         
-        // Generate unique device ID
-        self.deviceId = UIDevice.current.identifierForVendor?.uuidString ?? UUID().uuidString
-        
-        // Generate session ID for this app session
-        self.sessionId = UUID().uuidString
+        // Temporary M1 session state
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        self.sessionStartMs = nowMs
+        self.synthesizedSessionId = "session-\(nowMs)"
         
         setupConnection()
     }
@@ -28,30 +30,47 @@ class ConvexManager: ObservableObject {
         // Mark as connected for now - we'll validate on first API call
         self.isConnected = true
         print("ConvexManager initialized for: \(deploymentUrl)")
+        print("M1 Session synthesized: id=\(synthesizedSessionId) startMs=\(sessionStartMs)")
     }
     
-    // MARK: - STT Text Operations (Hui Hui Mana'o Integration)
+    // MARK: - M1: Thoughts API (Option A)
     
-    /// Sends transcribed text to the Hui Hui Mana'o system via Convex
-    /// This uses the correct Convex HTTP API format
-    /// - Parameter text: The transcribed text from speech-to-text
-    func sendSTTText(_ text: String) async throws {
+    /// Adds a thought using the roadmap Option A endpoint `thoughts:addThought`.
+    /// Returns the created thoughtId (string).
+    func addThought(with content: String,
+                    wakeWord: String = "Pau",
+                    location: String? = nil,
+                    mood: String? = nil,
+                    pauseBefore: Double? = nil,
+                    referencesPrevious: Bool? = nil) async throws -> String {
         let endpoint = "\(deploymentUrl)/api/mutation"
-        
         guard let url = URL(string: endpoint) else {
             throw ConvexError.invalidURL
         }
         
-        // Create the mutation payload using correct Convex HTTP API format
+        // Build temporary M1 SessionContext, increment relativePosition per send
+        relativePosition += 1
+        let context = SessionContext(
+            sessionId: synthesizedSessionId,
+            sessionStart: sessionStartMs,
+            relativePosition: relativePosition,
+            location: location,
+            mood: mood,
+            wakeWord: wakeWord,
+            isRealTime: true,
+            batchGroup: nil
+        )
+        
+        let args = AddThoughtRequest(
+            content: content,
+            sessionContext: context,
+            pauseBefore: pauseBefore,
+            referencesPrevious: referencesPrevious
+        )
+        
         let payload = ConvexMutationPayload(
-            path: "intake:submitThoughtDemo",
-            args: ConvexThoughtArgs(
-                content: text,
-                source: "ios",
-                metadata: ConvexMetadata(
-                    timestamp: Int64(Date().timeIntervalSince1970 * 1000)
-                )
-            ),
+            path: "thoughts:addThought",
+            args: args,
             format: "json"
         )
         
@@ -60,50 +79,63 @@ class ConvexManager: ObservableObject {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         
         do {
-            let jsonData = try JSONEncoder().encode(payload)
-            request.httpBody = jsonData
+            request.httpBody = try JSONEncoder().encode(payload)
             
             let (data, response) = try await session.data(for: request)
-            
-            if let httpResponse = response as? HTTPURLResponse {
-                if httpResponse.statusCode == 200 {
-                    // Successfully submitted
-                    if let responseData = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                       let thoughtId = responseData["result"] as? String {
-                        print("🌺 Thought submitted to Hui Hui Mana'o: \(thoughtId)")
-                    }
-                    
-                    DispatchQueue.main.async {
-                        self.lastError = nil
-                    }
-                } else {
-                    throw ConvexError.serverError(httpResponse.statusCode)
-                }
+            guard let http = response as? HTTPURLResponse else {
+                throw ConvexError.unknownError
             }
+            guard http.statusCode == 200 else {
+                throw ConvexError.serverError(http.statusCode)
+            }
+            
+            // 1) Roadmap variant: { "result": "<id>" }
+            if let decoded = try? JSONDecoder().decode(ConvexMutationStringResult.self, from: data) {
+                let id = decoded.result
+                print("🌺 Thought submitted (Option A): \(id)")
+                self.lastError = nil
+                return id
+            }
+            
+            // 2) Generic variant: { "result": "<id>" }
+            if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let id = obj["result"] as? String {
+                print("🌺 Thought submitted (Option A): \(id)")
+                self.lastError = nil
+                return id
+            }
+            
+            // 3) Convex HTTP envelope: { "status": "success", "value": "<id>" }
+            if let envelope = try? JSONDecoder().decode(ConvexMutationSuccessValue.self, from: data),
+               envelope.status == "success" {
+                let id = envelope.value
+                print("🌺 Thought submitted (Option A): \(id)")
+                self.lastError = nil
+                return id
+            }
+            
+            // If still not decodable, surface the raw for debugging
+            let raw = String(data: data, encoding: .utf8) ?? "<non-utf8>"
+            print("⚠️ Unexpected mutation response format: \(raw)")
+            throw ConvexError.unexpectedResponse
         } catch {
-            print("Failed to send STT text to Convex: \(error)")
-            
-            DispatchQueue.main.async {
-                self.lastError = "Failed to send text: \(error.localizedDescription)"
-            }
-            
+            print("Failed to add thought (Option A): \(error)")
+            self.lastError = "Failed to add thought: \(error.localizedDescription)"
             throw error
         }
     }
     
-    /// Retrieves recent thoughts from the Hui Hui Mana'o system
-    /// - Parameter limit: Maximum number of thoughts to retrieve
-    /// - Returns: Array of recent thoughts
-    func getRecentThoughts(limit: Int = 10) async throws -> [ConvexThought] {
+    /// Fetch recent thoughts using Option A endpoint `thoughts:getRecentThoughts`.
+    func getRecentThoughts(limit: Int = 10, sessionId: String? = nil) async throws -> [ConvexThought] {
         let endpoint = "\(deploymentUrl)/api/query"
-        
         guard let url = URL(string: endpoint) else {
             throw ConvexError.invalidURL
         }
         
+        let args = GetRecentThoughtsRequest(sessionId: sessionId, limit: limit)
         let payload = ConvexQueryPayload(
-            path: "intake:getThoughtsDemo",
-            args: ConvexQueryArgs(limit: limit),
+            path: "thoughts:getRecentThoughts",
+            args: args,
             format: "json"
         )
         
@@ -112,91 +144,172 @@ class ConvexManager: ObservableObject {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         
         do {
-            let jsonData = try JSONEncoder().encode(payload)
-            request.httpBody = jsonData
+            request.httpBody = try JSONEncoder().encode(payload)
             
             let (data, response) = try await session.data(for: request)
-            
-            if let httpResponse = response as? HTTPURLResponse {
-                if httpResponse.statusCode == 200 {
-                    let decoder = JSONDecoder()
-                    let queryResponse = try decoder.decode(ConvexQueryResponse.self, from: data)
-                    return queryResponse.result
-                } else {
-                    throw ConvexError.serverError(httpResponse.statusCode)
-                }
+            guard let http = response as? HTTPURLResponse else {
+                throw ConvexError.unknownError
+            }
+            guard http.statusCode == 200 else {
+                throw ConvexError.serverError(http.statusCode)
             }
             
-            throw ConvexError.unknownError
+            // 1) Convex HTTP envelope: { "status": "success", "value": [ ... ] }
+            if let envelope = try? JSONDecoder().decode(ConvexQuerySuccessValue<[ConvexThought]>.self, from: data),
+               envelope.status == "success" {
+                return envelope.value
+            }
+            
+            // 2) Fallback: raw array
+            if let arr = try? JSONDecoder().decode([ConvexThought].self, from: data) {
+                return arr
+            }
+            
+            // If still not decodable, surface the raw for debugging
+            let raw = String(data: data, encoding: .utf8) ?? "<non-utf8>"
+            print("⚠️ Unexpected query response format: \(raw)")
+            throw ConvexError.unexpectedResponse
         } catch {
-            print("Failed to fetch thoughts from Convex: \(error)")
+            print("Failed to fetch recent thoughts (Option A): \(error)")
             throw error
         }
     }
     
-    // MARK: - Utility Methods
+    // MARK: - Utility
     
-    /// Gets the current device ID
-    var currentDeviceId: String {
-        return deviceId
-    }
-    
-    /// Gets the current session ID
+    /// Current synthesized session id used for M1.
     var currentSessionId: String {
-        return sessionId
+        synthesizedSessionId
     }
 }
 
-// MARK: - Data Models (Hui Hui Mana'o Integration)
+// MARK: - Option A: Models (embedded in this file for M1)
 
-struct ConvexMutationPayload: Codable {
+struct ConvexMutationPayload<Args: Codable>: Codable {
     let path: String
-    let args: ConvexThoughtArgs
+    let args: Args
     let format: String
 }
 
-struct ConvexThoughtArgs: Codable {
+struct ConvexQueryPayload<Args: Codable>: Codable {
+    let path: String
+    let args: Args
+    let format: String
+}
+
+// Mutation response shapes
+struct ConvexMutationStringResult: Codable {
+    let result: String
+}
+
+struct ConvexMutationSuccessValue: Codable {
+    let status: String
+    let value: String
+    let logLines: [String]?
+}
+
+// Query response envelope
+struct ConvexQuerySuccessValue<T: Decodable>: Decodable {
+    let status: String
+    let value: T
+    let logLines: [String]?
+}
+
+// Request models
+struct AddThoughtRequest: Codable {
     let content: String
-    let source: String
-    let metadata: ConvexMetadata
+    let sessionContext: SessionContext
+    let pauseBefore: Double?
+    let referencesPrevious: Bool?
 }
 
-struct ConvexMetadata: Codable {
-    let timestamp: Int64
+struct SessionContext: Codable {
+    let sessionId: String
+    let sessionStart: Int64
+    let relativePosition: Int
+    let location: String?
+    let mood: String?
+    let wakeWord: String
+    let isRealTime: Bool
+    let batchGroup: String?
 }
 
-struct ConvexQueryPayload: Codable {
-    let path: String
-    let args: ConvexQueryArgs
-    let format: String
+struct GetRecentThoughtsRequest: Codable {
+    let sessionId: String?
+    let limit: Int?
 }
 
-struct ConvexQueryArgs: Codable {
-    let limit: Int
-}
-
-struct ConvexQueryResponse: Codable {
-    let result: [ConvexThought]
-}
-
+// Response models
 struct ConvexThought: Codable, Identifiable {
-    let id: String?
+    // Core identifiers and timestamps
+    let id: String
+    let creationTime: Double
     let content: String
-    let source: String
-    let metadata: ConvexMetadata
-    let createdAt: String?
+    let createdAt: String
+    let receivedAt: Int64
+    let processedAt: Int64
     
-    var thoughtId: String { id ?? UUID().uuidString }
+    // Session and classification
+    let sessionContext: SessionContext
+    let type: String
+    let color: String
+    let location: String
+    let position: Position
+    
+    // Optional AI fields
+    let emotionalContext: EmotionalContext?
+    let hawaiianZone: String?
+    let zoneConfidence: Double?
+    let isActionable: Bool?
+    let actionableConfidence: Double?
+    let intentType: String?
+    let entities: [Entity]?
+    let pauseBefore: Double?
+    let referencesPrevious: Bool?
+    
+    struct Position: Codable {
+        let x: Int
+        let y: Int
+    }
+    
+    struct EmotionalContext: Codable {
+        let statedEmotion: String?
+        let actualEmotion: String?
+        let authenticity: String?
+        let intensity: String?
+        let deflectionPattern: String?
+        let socialAnxiety: String?
+    }
+    
+    struct Entity: Codable {
+        let text: String
+        let type: String
+        let startChar: Int
+        let endChar: Int
+        let confidence: Double
+    }
     
     enum CodingKeys: String, CodingKey {
         case id = "_id"
-        case content, source, metadata
-        case createdAt = "_creationTime"
-    }
-    
-    /// Converts timestamp to Date object
-    var timestampDate: Date {
-        Date(timeIntervalSince1970: TimeInterval(metadata.timestamp) / 1000)
+        case creationTime = "_creationTime"
+        case content
+        case createdAt
+        case receivedAt
+        case processedAt
+        case sessionContext
+        case type
+        case color
+        case location
+        case position
+        case emotionalContext
+        case hawaiianZone
+        case zoneConfidence
+        case isActionable
+        case actionableConfidence
+        case intentType
+        case entities
+        case pauseBefore
+        case referencesPrevious
     }
 }
 
@@ -205,6 +318,7 @@ struct ConvexThought: Codable, Identifiable {
 enum ConvexError: Error, LocalizedError {
     case invalidURL
     case serverError(Int)
+    case unexpectedResponse
     case unknownError
     
     var errorDescription: String? {
@@ -213,6 +327,8 @@ enum ConvexError: Error, LocalizedError {
             return "Invalid Convex URL"
         case .serverError(let code):
             return "Server error: \(code)"
+        case .unexpectedResponse:
+            return "Unexpected response from server"
         case .unknownError:
             return "Unknown error occurred"
         }
