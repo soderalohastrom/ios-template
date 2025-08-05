@@ -35,12 +35,18 @@ class ConvexManager: ObservableObject {
     
     // MARK: - M1: Thoughts API (Option A)
     
-    /// Adds a thought using the roadmap Option A endpoint `thoughts:addThought`.
+    /// Adds a thought using the `thoughtsCore.addThought` endpoint.
     /// Returns the created thoughtId (string).
     func addThought(with content: String,
+                    rawTranscript: String? = nil,
                     wakeWord: String = "Pau",
                     location: String? = nil,
+                    device: String? = "iPhone",
                     mood: String? = nil,
+                    activity: String? = nil,
+                    companionCount: Int? = nil,
+                    audioEnvironment: String? = nil,
+                    emotionalTrigger: String? = nil,
                     pauseBefore: Double? = nil,
                     referencesPrevious: Bool? = nil) async throws -> String {
         let endpoint = "\(deploymentUrl)/api/mutation"
@@ -48,28 +54,29 @@ class ConvexManager: ObservableObject {
             throw ConvexError.invalidURL
         }
         
-        // Build temporary M1 SessionContext, increment relativePosition per send
+        // Build SessionContext with only fields accepted by validator, increment relativePosition per send
         relativePosition += 1
         let context = SessionContext(
             sessionId: synthesizedSessionId,
-            sessionStart: sessionStartMs,
-            relativePosition: relativePosition,
             location: location,
-            mood: mood,
-            wakeWord: wakeWord,
-            isRealTime: true,
-            batchGroup: nil
+            device: device,
+            relativePosition: relativePosition,
+            activity: activity,
+            companionCount: companionCount,
+            audioEnvironment: audioEnvironment,
+            emotionalTrigger: emotionalTrigger
         )
         
         let args = AddThoughtRequest(
             content: content,
+            rawTranscript: rawTranscript ?? content,
             sessionContext: context,
             pauseBefore: pauseBefore,
             referencesPrevious: referencesPrevious
         )
         
         let payload = ConvexMutationPayload(
-            path: "thoughts:addThought",
+            path: "thoughtsCore.js:addThought",
             args: args,
             format: "json"
         )
@@ -89,27 +96,41 @@ class ConvexManager: ObservableObject {
                 throw ConvexError.serverError(http.statusCode)
             }
             
-            // 1) Roadmap variant: { "result": "<id>" }
-            if let decoded = try? JSONDecoder().decode(ConvexMutationStringResult.self, from: data) {
-                let id = decoded.result
-                print("🌺 Thought submitted (Option A): \(id)")
-                self.lastError = nil
-                return id
+            // Check for error response first
+            if let errorResponse = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let status = errorResponse["status"] as? String,
+               status == "error" {
+                if let errorMessage = errorResponse["errorMessage"] as? String {
+                    print("❌ Convex error: \(errorMessage)")
+                    throw ConvexError.serverError(400)
+                }
             }
             
-            // 2) Generic variant: { "result": "<id>" }
+            // According to API specs, addThought returns direct string (thoughtId)
+            // Try direct string response first
+            if let responseString = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                // Remove quotes if present (JSON string)
+                let cleanId = responseString.replacingOccurrences(of: "\"", with: "")
+                if !cleanId.isEmpty && cleanId.count > 10 { // Convex IDs are typically longer
+                    print("🌺 Thought submitted: \(cleanId)")
+                    self.lastError = nil
+                    return cleanId
+                }
+            }
+            
+            // Fallback: Try wrapped in result object
             if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let id = obj["result"] as? String {
-                print("🌺 Thought submitted (Option A): \(id)")
+                print("🌺 Thought submitted: \(id)")
                 self.lastError = nil
                 return id
             }
             
-            // 3) Convex HTTP envelope: { "status": "success", "value": "<id>" }
+            // Fallback: Convex HTTP envelope
             if let envelope = try? JSONDecoder().decode(ConvexMutationSuccessValue.self, from: data),
                envelope.status == "success" {
                 let id = envelope.value
-                print("🌺 Thought submitted (Option A): \(id)")
+                print("🌺 Thought submitted: \(id)")
                 self.lastError = nil
                 return id
             }
@@ -125,16 +146,16 @@ class ConvexManager: ObservableObject {
         }
     }
     
-    /// Fetch recent thoughts using Option A endpoint `thoughts:getRecentThoughts`.
-    func getRecentThoughts(limit: Int = 10, sessionId: String? = nil) async throws -> [ConvexThought] {
+    /// Fetch processed thoughts using `thoughtsCore.getProcessed`.
+    func getProcessedThoughts(limit: Int = 10, sessionId: String? = nil, zone: String? = nil, isTodo: Bool? = nil) async throws -> [ConvexThought] {
         let endpoint = "\(deploymentUrl)/api/query"
         guard let url = URL(string: endpoint) else {
             throw ConvexError.invalidURL
         }
         
-        let args = GetRecentThoughtsRequest(sessionId: sessionId, limit: limit)
+        let args = GetProcessedThoughtsRequest(sessionId: sessionId, zone: zone, isTodo: isTodo, limit: limit)
         let payload = ConvexQueryPayload(
-            path: "thoughts:getRecentThoughts",
+            path: "thoughtsCore.js:getProcessed",
             args: args,
             format: "json"
         )
@@ -218,6 +239,7 @@ struct ConvexQuerySuccessValue<T: Decodable>: Decodable {
 // Request models
 struct AddThoughtRequest: Codable {
     let content: String
+    let rawTranscript: String?
     let sessionContext: SessionContext
     let pauseBefore: Double?
     let referencesPrevious: Bool?
@@ -225,17 +247,21 @@ struct AddThoughtRequest: Codable {
 
 struct SessionContext: Codable {
     let sessionId: String
-    let sessionStart: Int64
-    let relativePosition: Int
     let location: String?
-    let mood: String?
-    let wakeWord: String
-    let isRealTime: Bool
-    let batchGroup: String?
+    let device: String?
+    let relativePosition: Int
+    
+    // Additional context fields (all optional) - only fields accepted by validator
+    let activity: String?
+    let companionCount: Int?
+    let audioEnvironment: String?
+    let emotionalTrigger: String?
 }
 
-struct GetRecentThoughtsRequest: Codable {
+struct GetProcessedThoughtsRequest: Codable {
     let sessionId: String?
+    let zone: String?        // "Mauka"|"Kula"|"Makai"|"Kapu"
+    let isTodo: Bool?
     let limit: Int?
 }
 
@@ -245,71 +271,31 @@ struct ConvexThought: Codable, Identifiable {
     let id: String
     let creationTime: Double
     let content: String
-    let createdAt: String
-    let receivedAt: Int64
-    let processedAt: Int64
+    let createdAt: Double
+    let receivedAt: Double
+    let processedAt: Double
+    let rawTranscript: String
+    let updatedAt: Double?
     
-    // Session and classification
+    // Session context
     let sessionContext: SessionContext
-    let type: String
-    let color: String
-    let location: String
-    let position: Position
     
-    // Optional AI fields
-    let emotionalContext: EmotionalContext?
+    // Optional processing results (populated after AI processing)
     let hawaiianZone: String?
     let zoneConfidence: Double?
-    let isActionable: Bool?
-    let actionableConfidence: Double?
-    let intentType: String?
-    let entities: [Entity]?
-    let pauseBefore: Double?
-    let referencesPrevious: Bool?
-    
-    struct Position: Codable {
-        let x: Int
-        let y: Int
-    }
-    
-    struct EmotionalContext: Codable {
-        let statedEmotion: String?
-        let actualEmotion: String?
-        let authenticity: String?
-        let intensity: String?
-        let deflectionPattern: String?
-        let socialAnxiety: String?
-    }
-    
-    struct Entity: Codable {
-        let text: String
-        let type: String
-        let startChar: Int
-        let endChar: Int
-        let confidence: Double
-    }
+    let isTodo: Bool?
+    let todoConfidence: Double?
+    let todoAction: String?
+    let todoDeadline: String?
     
     enum CodingKeys: String, CodingKey {
         case id = "_id"
         case creationTime = "_creationTime"
-        case content
-        case createdAt
-        case receivedAt
-        case processedAt
+        case content, createdAt, receivedAt, processedAt
+        case rawTranscript, updatedAt
         case sessionContext
-        case type
-        case color
-        case location
-        case position
-        case emotionalContext
-        case hawaiianZone
-        case zoneConfidence
-        case isActionable
-        case actionableConfidence
-        case intentType
-        case entities
-        case pauseBefore
-        case referencesPrevious
+        case hawaiianZone, zoneConfidence
+        case isTodo, todoConfidence, todoAction, todoDeadline
     }
 }
 

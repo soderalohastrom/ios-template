@@ -334,18 +334,26 @@ class ViewController: UIViewController {
         // Send to Convex asynchronously
         Task {
             do {
-                let thoughtId = try await convexManager.addThought(with: text)
+                let thoughtId = try await convexManager.addThought(with: text, rawTranscript: text)
                 print("Successfully sent transcription to Convex. thoughtId=\(thoughtId). Text: \(text.prefix(50))...")
                 
-                // Optional verification: fetch and print recent thoughts (limit 10)
+                // Optional verification: fetch and print processed thoughts (limit 10)
                 do {
-                    let thoughts = try await convexManager.getRecentThoughts(limit: 10)
-                    print("Recent thoughts (\(thoughts.count)):")
+                    let thoughts = try await convexManager.getProcessedThoughts(limit: 10)
+                    print("Recent processed thoughts (\(thoughts.count)):")
                     for t in thoughts.prefix(10) {
                         print("- [\(t.id)] \(t.content)")
+                        if let zone = t.hawaiianZone {
+                            print("  Zone: \(zone) (confidence: \(t.zoneConfidence ?? 0.0))")
+                        }
+                        if let isTodo = t.isTodo, isTodo {
+                            let action = t.todoAction ?? "N/A"
+                            let deadline = t.todoDeadline ?? "N/A"
+                            print("  Todo: \(action) by \(deadline)")
+                        }
                     }
                 } catch {
-                    print("Fetching recent thoughts failed: \(error)")
+                    print("Fetching processed thoughts failed: \(error)")
                 }
                 
                 DispatchQueue.main.async {

@@ -4,9 +4,9 @@ Title: HuiHui iOS App – STT → Convex Integration Roadmap
 
 Context
 • Repo (fork): https://github.com/soderalohastrom/ios-template
-• Local path: /Users/soderstrom/2025/july/ios-template/
+• Local path: 
 • App target: SimpleIOSApp
-• Dev Convex URL (confirmed): https://wooden-bobcat-565.convex.cloud
+• Dev Convex URL: https://flexible-cat-284.convex.cloud
 • Core functions: thoughts:addThought, thoughts:getRecentThoughts
 • Response shapes: addThought returns raw JSON string (thoughtId). getRecentThoughts returns raw JSON array of thought objects (see API spec below).
 • Wake words: “HuiHui” (start session), “Pau” (end chunk), “Pau Hana” (end session)
@@ -16,7 +16,7 @@ M1: Basic STT → Convex (Happy Path)
 Goal: Send final STT result to Convex Dev and verify in DB.
 
 Tasks:
-• Ensure Config uses https://wooden-bobcat-565.convex.cloud
+• Ensure Config uses https://flexible-cat-284.convex.cloud
 • Replace ConvexManager.swift􀰓 to:
    • POST /api/mutation with path "thoughts:addThought" and args = AddThoughtRequest
    • Decode mutation response as raw JSON string (thoughtId)

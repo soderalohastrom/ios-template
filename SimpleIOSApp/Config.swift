@@ -3,8 +3,8 @@ import Foundation
 struct Config {
     // MARK: - Convex Configuration
     
-    /// Your Convex deployment URL (Roadmap confirmed Dev URL)
-    static let convexDeploymentURL = "https://wooden-bobcat-565.convex.cloud"
+    /// Your Convex deployment URL (Updated to flexible-cat-284 deployment)
+    static let convexDeploymentURL = "https://flexible-cat-284.convex.cloud"
     
     // MARK: - Development vs Production
     
