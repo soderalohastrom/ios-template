@@ -11,11 +11,11 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // Create a window with the window scene
         window = UIWindow(windowScene: windowScene)
         
-        // Create an instance of our ViewController
-        let viewController = ViewController()
+        // Create the main tab bar controller with the modern UI
+        let mainTabBarController = MainTabBarController()
         
-        // Set the view controller as the root view controller of the window
-        window?.rootViewController = viewController
+        // Set the tab bar controller as the root view controller of the window
+        window?.rootViewController = mainTabBarController
         
         // Make the window visible
         window?.makeKeyAndVisible()

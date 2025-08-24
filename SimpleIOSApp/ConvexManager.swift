@@ -35,6 +35,36 @@ class ConvexManager: ObservableObject {
     
     // MARK: - M1: Thoughts API (Option A)
     
+    /// Adds a thought with complete session context.
+    /// Returns the created thoughtId (string).
+    func addThoughtWithContext(content: String,
+                              rawTranscript: String? = nil,
+                              sessionContext: SessionContext,
+                              pauseBefore: Double? = nil,
+                              referencesPrevious: Bool? = nil) async throws -> String {
+        let endpoint = "\(deploymentUrl)/api/mutation"
+        guard let url = URL(string: endpoint) else {
+            throw ConvexError.invalidURL
+        }
+        
+        let args = AddThoughtRequest(
+            content: content,
+            rawTranscript: rawTranscript ?? content,
+            sessionContext: sessionContext,
+            pauseBefore: pauseBefore,
+            referencesPrevious: referencesPrevious
+        )
+        
+        let payload = ConvexMutationPayload(
+            path: "thoughtsCore.js:addThought",
+            args: args,
+            format: "json"
+        )
+        
+        return try await executeThoughtMutation(payload: payload, url: url)
+    }
+    
+    /// Legacy method for backwards compatibility
     /// Adds a thought using the `thoughtsCore.addThought` endpoint.
     /// Returns the created thoughtId (string).
     func addThought(with content: String,
@@ -81,6 +111,11 @@ class ConvexManager: ObservableObject {
             format: "json"
         )
         
+        return try await executeThoughtMutation(payload: payload, url: url)
+    }
+    
+    // MARK: - Private Helper Methods
+    private func executeThoughtMutation<T: Codable>(payload: ConvexMutationPayload<T>, url: URL) async throws -> String {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -140,7 +175,7 @@ class ConvexManager: ObservableObject {
             print("⚠️ Unexpected mutation response format: \(raw)")
             throw ConvexError.unexpectedResponse
         } catch {
-            print("Failed to add thought (Option A): \(error)")
+            print("Failed to add thought: \(error)")
             self.lastError = "Failed to add thought: \(error.localizedDescription)"
             throw error
         }
@@ -251,11 +286,28 @@ struct SessionContext: Codable {
     let device: String?
     let relativePosition: Int
     
-    // Additional context fields (all optional) - only fields accepted by validator
+    // Activity and social context
     let activity: String?
     let companionCount: Int?
     let audioEnvironment: String?
     let emotionalTrigger: String?
+    
+    // Mobile device context (iOS STT Enhancement)
+    let batteryLevel: Float?                    // 0.0-1.0 battery percentage
+    let networkType: String?                    // "wifi", "cellular-5G", "cellular-LTE", "offline"
+    let audioInputSource: String?               // "built-in", "airpods", "bluetooth", "wired"
+    
+    // Location context (with permission)
+    let latitude: Double?                       // GPS coordinates
+    let longitude: Double?
+    let locationAccuracy: Double?               // GPS accuracy in meters
+    
+    // Audio quality metrics
+    let speechConfidence: Float?                // STT confidence score (0.0-1.0)
+    let audioLevel: Float?                      // Input volume level (-160.0 to 0.0 dB)
+    let backgroundNoiseLevel: Float?            // Detected noise floor
+    let recordingDuration: TimeInterval?        // Actual recording time in seconds
+    let interruptions: Int?                     // Times recording was interrupted
 }
 
 struct GetProcessedThoughtsRequest: Codable {

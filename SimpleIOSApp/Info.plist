@@ -26,6 +26,8 @@
 	<string>This app needs access to the microphone for speech-to-text functionality.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>This app needs access to speech recognition to convert your voice to text.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>This app uses location to provide context for your voice recordings, helping to optimize audio processing based on your environment (optional).</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
