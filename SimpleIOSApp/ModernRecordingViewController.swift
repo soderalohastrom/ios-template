@@ -112,7 +112,7 @@ class ModernRecordingViewController: UIViewController {
     
     // MARK: - Activity Mode Selection
     private var activityModeButtons: [UIButton] = []
-    private var selectedActivityMode: ActivityMode = .awaken
+    private var selectedActivityMode: ActivityMode? = nil
     
     enum ActivityMode: String, CaseIterable {
         case awaken = "Awaken"
@@ -322,6 +322,7 @@ class ModernRecordingViewController: UIViewController {
         labelStack.axis = .vertical
         labelStack.spacing = 4
         labelStack.alignment = .center
+        labelStack.isUserInteractionEnabled = false  // Prevent labels from blocking touches
         
         button.addSubview(labelStack)
         
@@ -338,16 +339,24 @@ class ModernRecordingViewController: UIViewController {
     }
     
     @objc private func activityModeButtonTapped(_ sender: UIButton) {
-        let selectedMode = ActivityMode.allCases[sender.tag]
-        selectedActivityMode = selectedMode
+        let tappedMode = ActivityMode.allCases[sender.tag]
+        
+        // Toggle selection: deselect if already selected, select if different/none selected
+        if selectedActivityMode == tappedMode {
+            selectedActivityMode = nil  // Deselect
+            print("Activity mode deselected")
+        } else {
+            selectedActivityMode = tappedMode  // Select new mode
+            print("Selected activity mode: \(tappedMode.rawValue)")
+        }
+        
         updateActivityModeSelection()
-        print("Selected activity mode: \(selectedMode.rawValue)")
     }
     
     private func updateActivityModeSelection() {
         for button in activityModeButtons {
             let mode = ActivityMode.allCases[button.tag]
-            let isSelected = mode == selectedActivityMode
+            let isSelected = selectedActivityMode == mode
             
             if isSelected {
                 button.backgroundColor = mode.activeColor.withAlphaComponent(0.2)
@@ -584,13 +593,13 @@ class ModernRecordingViewController: UIViewController {
                 // Collect comprehensive mobile context
                 var sessionContext = mobileContextCollector.collectCurrentContext(speechConfidence: speechConfidence)
                 
-                // Add activity mode to the context
+                // Add activity mode to the context (nil if none selected)
                 sessionContext = SessionContext(
                     sessionId: sessionContext.sessionId,
                     location: sessionContext.location,
                     device: sessionContext.device,
                     relativePosition: sessionContext.relativePosition,
-                    activity: selectedActivityMode.rawValue,
+                    activity: selectedActivityMode?.rawValue,
                     companionCount: sessionContext.companionCount,
                     audioEnvironment: sessionContext.audioEnvironment,
                     emotionalTrigger: sessionContext.emotionalTrigger,
@@ -615,7 +624,7 @@ class ModernRecordingViewController: UIViewController {
                 
                 print("🌺 Successfully sent to Convex:")
                 print("   thoughtId: \(thoughtId)")
-                print("   activity: \(selectedActivityMode.rawValue)")
+                print("   activity: \(selectedActivityMode?.rawValue ?? "none")")
                 print("   battery: \(sessionContext.batteryLevel ?? -1)")
                 print("   network: \(sessionContext.networkType ?? "unknown")")
                 print("   audioSource: \(sessionContext.audioInputSource ?? "unknown")")
