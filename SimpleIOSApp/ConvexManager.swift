@@ -84,7 +84,7 @@ class ConvexManager: ObservableObject {
             throw ConvexError.invalidURL
         }
         
-        // Build SessionContext with only fields accepted by validator, increment relativePosition per send
+        // Build SessionContext with legacy fields, increment relativePosition per send
         relativePosition += 1
         let context = SessionContext(
             sessionId: synthesizedSessionId,
@@ -94,7 +94,19 @@ class ConvexManager: ObservableObject {
             activity: activity,
             companionCount: companionCount,
             audioEnvironment: audioEnvironment,
-            emotionalTrigger: emotionalTrigger
+            emotionalTrigger: emotionalTrigger,
+            // Default values for new mobile context fields (legacy compatibility)
+            batteryLevel: nil,
+            networkType: nil,
+            audioInputSource: nil,
+            latitude: nil,
+            longitude: nil,
+            locationAccuracy: nil,
+            speechConfidence: nil,
+            audioLevel: nil,
+            backgroundNoiseLevel: nil,
+            recordingDuration: nil,
+            interruptions: nil
         )
         
         let args = AddThoughtRequest(
@@ -115,7 +127,7 @@ class ConvexManager: ObservableObject {
     }
     
     // MARK: - Private Helper Methods
-    private func executeThoughtMutation<T: Codable>(payload: ConvexMutationPayload<T>, url: URL) async throws -> String {
+    private func executeThoughtMutation(payload: ConvexMutationPayload<AddThoughtRequest>, url: URL) async throws -> String {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

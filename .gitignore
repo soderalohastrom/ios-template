@@ -92,3 +92,4 @@ iOSInjectionProject/
 # XcodeGen
 *.xcodeproj
 *.xcworkspace
+.DS_Store

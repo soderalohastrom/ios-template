@@ -77,6 +77,20 @@ class ViewController: UIViewController {
         return button
     }()
     
+    private let statusBadge: UILabel = {
+        let label = UILabel()
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.text = "Waiting..."
+        label.font = UIFont.systemFont(ofSize: 12, weight: .medium)
+        label.textAlignment = .center
+        label.backgroundColor = .systemGray5
+        label.textColor = .secondaryLabel
+        label.layer.cornerRadius = 12
+        label.clipsToBounds = true
+        label.alpha = 0.8
+        return label
+    }()
+    
     // MARK: - Speech Recognition Properties
     private let speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
@@ -114,6 +128,7 @@ class ViewController: UIViewController {
     private func setupUI() {
         view.backgroundColor = .systemBackground
         
+        view.addSubview(statusBadge)
         view.addSubview(titleLabel)
         view.addSubview(instructionLabel)
         view.addSubview(recordButton)
@@ -125,8 +140,14 @@ class ViewController: UIViewController {
         clearButton.addTarget(self, action: #selector(clearButtonTapped), for: .touchUpInside)
         
         NSLayoutConstraint.activate([
+            // Status Badge (top center)
+            statusBadge.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
+            statusBadge.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            statusBadge.widthAnchor.constraint(equalToConstant: 100),
+            statusBadge.heightAnchor.constraint(equalToConstant: 24),
+            
             // Title
-            titleLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 20),
+            titleLabel.topAnchor.constraint(equalTo: statusBadge.bottomAnchor, constant: 12),
             titleLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
             titleLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
             
@@ -308,11 +329,36 @@ class ViewController: UIViewController {
             recordButton.backgroundColor = .systemRed
             statusLabel.text = "Recording... Tap to stop"
             statusLabel.textColor = .systemRed
+            updateStatusBadge(state: .recording)
         } else {
             recordButton.setTitle("🎤", for: .normal)
             recordButton.backgroundColor = .systemBlue
             statusLabel.text = "Ready to record"
             statusLabel.textColor = .systemGray2
+            updateStatusBadge(state: .waiting)
+        }
+    }
+    
+    private enum StatusBadgeState {
+        case waiting
+        case recording
+        case sending
+    }
+    
+    private func updateStatusBadge(state: StatusBadgeState) {
+        switch state {
+        case .waiting:
+            statusBadge.text = "Waiting..."
+            statusBadge.backgroundColor = .systemGray5
+            statusBadge.textColor = .secondaryLabel
+        case .recording:
+            statusBadge.text = "Recording..."
+            statusBadge.backgroundColor = .systemRed.withAlphaComponent(0.2)
+            statusBadge.textColor = .systemRed
+        case .sending:
+            statusBadge.text = "Sending..."
+            statusBadge.backgroundColor = .systemBlue.withAlphaComponent(0.2)
+            statusBadge.textColor = .systemBlue
         }
     }
     
@@ -329,6 +375,11 @@ class ViewController: UIViewController {
         guard let convexManager = convexManager, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             print("ConvexManager not initialized or text is empty")
             return
+        }
+        
+        // Show sending state immediately
+        DispatchQueue.main.async {
+            self.updateStatusBadge(state: .sending)
         }
         
         // Send to Convex asynchronously
@@ -357,8 +408,9 @@ class ViewController: UIViewController {
                 }
                 
                 DispatchQueue.main.async {
-                    // Optional: Show success indicator
+                    // Show success indicator
                     self.statusLabel.text = "Text saved to database"
+                    self.updateStatusBadge(state: .waiting)
                     
                     // Reset status after 2 seconds
                     DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
@@ -372,9 +424,10 @@ class ViewController: UIViewController {
                 print("Failed to send transcription to Convex: \(error)")
                 
                 DispatchQueue.main.async {
-                    // Optional: Show error indicator
+                    // Show error indicator
                     self.statusLabel.text = "Failed to save to database"
                     self.statusLabel.textColor = .systemRed
+                    self.updateStatusBadge(state: .waiting)
                     
                     // Reset status after 3 seconds
                     DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
