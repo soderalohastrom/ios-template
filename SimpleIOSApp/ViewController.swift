@@ -114,10 +114,14 @@ class ViewController: UIViewController {
     
     // MARK: - Convex Setup
     private func setupConvex() {
+        print("🔧 Setting up Convex...")
+        print("🔗 Config URL: '\(Config.convexDeploymentURL)'")
+        
         // Initialize Convex manager with deployment URL from Config
         if Config.convexDeploymentURL != "https://your-deployment-url.convex.cloud" {
             convexManager = ConvexManager(deploymentUrl: Config.convexDeploymentURL)
-            print("Convex initialized with URL: \(Config.convexDeploymentURL)")
+            print("✅ Convex initialized successfully with URL: \(Config.convexDeploymentURL)")
+            print("🆔 ConvexManager created: \(convexManager != nil)")
         } else {
             print("⚠️ Convex not initialized. Please update Config.convexDeploymentURL with your actual deployment URL.")
             print("Run 'npx convex dev' to get your deployment URL.")
@@ -260,6 +264,7 @@ class ViewController: UIViewController {
             DispatchQueue.main.async {
                 if let result = result {
                     let transcribedText = result.bestTranscription.formattedString
+                    print("🎙️ STT result: '\(transcribedText)' (isFinal: \(result.isFinal))")
                     self?.updateTextView(with: transcribedText)
                     
                     // Store the current transcription for sending to Convex
@@ -267,12 +272,18 @@ class ViewController: UIViewController {
                     
                     // If it's a final result, send to Convex (only once)
                     if result.isFinal && self?.hasSubmittedToConvex == false {
+                        print("🔚 Auto-final result - sending to Convex")
                         self?.sendTranscriptionToConvex(transcribedText)
                         self?.hasSubmittedToConvex = true
                     }
                 }
                 
+                if let error = error {
+                    print("❌ STT error: \(error)")
+                }
+                
                 if error != nil || result?.isFinal == true {
+                    print("🔄 Calling stopRecording from recognition callback")
                     self?.stopRecording()
                 }
             }
@@ -298,6 +309,11 @@ class ViewController: UIViewController {
     }
     
     private func stopRecording() {
+        print("🛑 stopRecording() called")
+        print("🔍 currentTranscriptionText: '\(currentTranscriptionText)'")
+        print("🔍 hasSubmittedToConvex: \(hasSubmittedToConvex)")
+        print("🔍 currentTranscriptionText.isEmpty: \(currentTranscriptionText.isEmpty)")
+        
         audioEngine.stop()
         audioEngine.inputNode.removeTap(onBus: 0)
         
@@ -310,8 +326,13 @@ class ViewController: UIViewController {
         
         // Send final transcription to Convex if we have text and haven't sent yet
         if !currentTranscriptionText.isEmpty && !hasSubmittedToConvex {
+            print("✅ Conditions met - calling sendTranscriptionToConvex")
             sendTranscriptionToConvex(currentTranscriptionText)
             hasSubmittedToConvex = true
+        } else {
+            print("❌ Convex send skipped - conditions not met:")
+            print("   - Text empty: \(currentTranscriptionText.isEmpty)")
+            print("   - Already submitted: \(hasSubmittedToConvex)")
         }
     }
     
@@ -325,41 +346,82 @@ class ViewController: UIViewController {
     
     private func updateUI(recording: Bool) {
         if recording {
-            recordButton.setTitle("⏹", for: .normal)
-            recordButton.backgroundColor = .systemRed
-            statusLabel.text = "Recording... Tap to stop"
-            statusLabel.textColor = .systemRed
-            updateStatusBadge(state: .recording)
+            updateAppState(.recording)
         } else {
-            recordButton.setTitle("🎤", for: .normal)
-            recordButton.backgroundColor = .systemBlue
-            statusLabel.text = "Ready to record"
-            statusLabel.textColor = .systemGray2
-            updateStatusBadge(state: .waiting)
+            updateAppState(.waiting)
         }
     }
     
-    private enum StatusBadgeState {
+    private enum AppState {
         case waiting
         case recording
         case sending
     }
     
-    private func updateStatusBadge(state: StatusBadgeState) {
+    private func updateAppState(_ state: AppState) {
+        // Update status badge
         switch state {
         case .waiting:
             statusBadge.text = "Waiting..."
             statusBadge.backgroundColor = .systemGray5
             statusBadge.textColor = .secondaryLabel
+            
+            // Update microphone button
+            recordButton.setTitle("🎤", for: .normal)
+            recordButton.backgroundColor = .systemBlue
+            recordButton.layer.removeAllAnimations()
+            
+            statusLabel.text = "Ready to record"
+            statusLabel.textColor = .systemGray2
+            
         case .recording:
             statusBadge.text = "Recording..."
             statusBadge.backgroundColor = .systemRed.withAlphaComponent(0.2)
             statusBadge.textColor = .systemRed
+            
+            // Update microphone button
+            recordButton.setTitle("⏹", for: .normal)
+            recordButton.backgroundColor = .systemRed
+            recordButton.layer.removeAllAnimations()
+            
+            statusLabel.text = "Recording... Tap to stop"
+            statusLabel.textColor = .systemRed
+            
         case .sending:
             statusBadge.text = "Sending..."
             statusBadge.backgroundColor = .systemBlue.withAlphaComponent(0.2)
             statusBadge.textColor = .systemBlue
+            
+            // Update microphone button with shimmer
+            recordButton.setTitle("📤", for: .normal)
+            recordButton.backgroundColor = .systemBlue
+            addShimmerEffect(to: recordButton)
+            
+            statusLabel.text = "Syncing with Convex..."
+            statusLabel.textColor = .systemBlue
         }
+    }
+    
+    private func addShimmerEffect(to view: UIView) {
+        let shimmer = CAGradientLayer()
+        shimmer.colors = [
+            UIColor.white.withAlphaComponent(0.0).cgColor,
+            UIColor.white.withAlphaComponent(0.3).cgColor,
+            UIColor.white.withAlphaComponent(0.0).cgColor
+        ]
+        shimmer.locations = [0, 0.5, 1]
+        shimmer.startPoint = CGPoint(x: 0, y: 0.5)
+        shimmer.endPoint = CGPoint(x: 1, y: 0.5)
+        shimmer.frame = view.bounds
+        
+        let animation = CABasicAnimation(keyPath: "transform.translation.x")
+        animation.duration = 1.5
+        animation.repeatCount = .infinity
+        animation.fromValue = -view.frame.width
+        animation.toValue = view.frame.width
+        
+        shimmer.add(animation, forKey: "shimmer")
+        view.layer.addSublayer(shimmer)
     }
     
     @objc private func clearButtonTapped() {
@@ -372,14 +434,20 @@ class ViewController: UIViewController {
     // MARK: - Convex Integration Methods
     
     private func sendTranscriptionToConvex(_ text: String) {
+        print("📤 sendTranscriptionToConvex called with text: '\(text)'")
+        print("🔍 ConvexManager exists: \(convexManager != nil)")
+        
         guard let convexManager = convexManager, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            print("ConvexManager not initialized or text is empty")
+            print("❌ ConvexManager not initialized or text is empty")
+            print("   - ConvexManager: \(convexManager != nil)")
+            print("   - Text empty: \(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)")
             return
         }
         
-        // Show sending state immediately
+        // Show sending state immediately with shimmer
+        print("✨ Setting sending state with shimmer")
         DispatchQueue.main.async {
-            self.updateStatusBadge(state: .sending)
+            self.updateAppState(.sending)
         }
         
         // Send to Convex asynchronously
@@ -408,9 +476,9 @@ class ViewController: UIViewController {
                 }
                 
                 DispatchQueue.main.async {
-                    // Show success indicator
-                    self.statusLabel.text = "Text saved to database"
-                    self.updateStatusBadge(state: .waiting)
+                    // Show success indicator and return to waiting state
+                    self.updateAppState(.waiting)
+                    self.statusLabel.text = "✅ Text saved to database"
                     
                     // Reset status after 2 seconds
                     DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
@@ -424,10 +492,10 @@ class ViewController: UIViewController {
                 print("Failed to send transcription to Convex: \(error)")
                 
                 DispatchQueue.main.async {
-                    // Show error indicator
-                    self.statusLabel.text = "Failed to save to database"
+                    // Show error indicator and return to waiting state
+                    self.updateAppState(.waiting)
+                    self.statusLabel.text = "❌ Failed to save to database"
                     self.statusLabel.textColor = .systemRed
-                    self.updateStatusBadge(state: .waiting)
                     
                     // Reset status after 3 seconds
                     DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
