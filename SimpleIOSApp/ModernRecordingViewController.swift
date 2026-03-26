@@ -2,7 +2,7 @@ import UIKit
 import Speech
 import AVFoundation
 
-class ModernRecordingViewController: UIViewController {
+class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
     
     // MARK: - UI Components
     
@@ -92,11 +92,8 @@ class ModernRecordingViewController: UIViewController {
         return stack
     }()
     
-    // MARK: - Speech Recognition Properties
-    private let speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
-    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
-    private var recognitionTask: SFSpeechRecognitionTask?
-    private let audioEngine = AVAudioEngine()
+    // MARK: - Speech Engine (protocol-based, supports future SpeechAnalyzer)
+    private var speechEngine: (any SpeechEngine)!
     
     private var isRecording = false
     private var pulseAnimator: UIViewPropertyAnimator?
@@ -110,8 +107,14 @@ class ModernRecordingViewController: UIViewController {
     private var mobileContextCollector = MobileContextCollector()
     private var speechConfidence: Float = 0.0
     
+    // MARK: - Wake Word Integration
+    private var wakeWordManager = WakeWordManager()
+    private var sessionManager = SessionManager()
+    private var stopWordParser = StopWordParser()
+    
     // MARK: - Activity Mode Selection
     private var activityModeButtons: [UIButton] = []
+    
     private var selectedActivityMode: ActivityMode? = nil
     
     enum ActivityMode: String, CaseIterable {
@@ -144,14 +147,42 @@ class ModernRecordingViewController: UIViewController {
         }
     }
     
+    /// Creates the best available speech engine with runtime fallback
+    private static func createSpeechEngine() -> any SpeechEngine {
+        #if swift(>=6.2)
+        if #available(iOS 26.0, *) {
+            if SpeechTranscriber.isAvailable {
+                print("Using SpeechAnalyzer engine (iOS 26+)")
+                return SpeechAnalyzerEngine(locale: Config.speechLocale)
+            }
+        }
+        #endif
+        // Fallback to enhanced SFSpeechRecognizer
+        let engine = SFSpeechEngine(locale: Config.speechLocale)
+        engine.prefersOnDevice = Config.preferOnDeviceSpeech
+        print("Using SFSpeechRecognizer engine (enhanced)")
+        return engine
+    }
+
     // MARK: - Lifecycle
     override func viewDidLoad() {
         super.viewDidLoad()
         setupUI()
         setupConvex()
         setupMobileContext()
-        requestPermissions()
+        setupWakeWordDetection()
+        setupSpeechEngine()
         setupNavigationBar()
+    }
+    
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        startWakeWordListening()
+    }
+    
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        stopWakeWordListening()
     }
     
     // MARK: - Mobile Context Setup
@@ -200,6 +231,7 @@ class ModernRecordingViewController: UIViewController {
         // Add activity mode buttons
         view.addSubview(activityModesStackView)
         setupActivityModes()
+        
         
         // Add button actions
         microphoneButton.addTarget(self, action: #selector(microphoneTapped), for: .touchUpInside)
@@ -259,7 +291,6 @@ class ModernRecordingViewController: UIViewController {
             activityModesStackView.topAnchor.constraint(equalTo: transcriptContainer.bottomAnchor, constant: 20),
             activityModesStackView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
             activityModesStackView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
-            activityModesStackView.bottomAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -100)
         ])
     }
     
@@ -384,10 +415,15 @@ class ModernRecordingViewController: UIViewController {
     
     // MARK: - Actions
     @objc private func microphoneTapped() {
-        if isRecording {
-            stopRecording()
+        if speechEngine.isRecording {
+            speechEngine.stopRecording()
         } else {
-            startRecording()
+            hasSubmittedToConvex = false
+            currentTranscriptionText = ""
+            speechConfidence = 0.0
+            transcriptTextView.text = ""
+            mobileContextCollector.startRecordingSession()
+            speechEngine.startRecording()
         }
     }
     
@@ -401,32 +437,21 @@ class ModernRecordingViewController: UIViewController {
         print("Profile tapped")
     }
     
+    
     // MARK: - Permissions
-    private func requestPermissions() {
-        SFSpeechRecognizer.requestAuthorization { [weak self] authStatus in
-            DispatchQueue.main.async {
-                switch authStatus {
-                case .authorized:
-                    self?.requestMicrophonePermission()
-                case .denied, .restricted, .notDetermined:
-                    self?.showPermissionAlert(title: "Speech Recognition Permission", message: "Please enable speech recognition in Settings to use this feature.")
-                @unknown default:
-                    break
-                }
+    private func setupSpeechEngine() {
+        speechEngine = Self.createSpeechEngine()
+        speechEngine.delegate = self
+        speechEngine.requestPermissions { [weak self] granted in
+            if !granted {
+                self?.showPermissionAlert(
+                    title: "Speech Permissions",
+                    message: "Please enable microphone and speech recognition in Settings."
+                )
             }
         }
     }
-    
-    private func requestMicrophonePermission() {
-        AVAudioSession.sharedInstance().requestRecordPermission { [weak self] granted in
-            DispatchQueue.main.async {
-                if !granted {
-                    self?.showPermissionAlert(title: "Microphone Permission", message: "Please enable microphone access in Settings to use voice input.")
-                }
-            }
-        }
-    }
-    
+
     private func showPermissionAlert(title: String, message: String) {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Settings", style: .default) { _ in
@@ -438,103 +463,7 @@ class ModernRecordingViewController: UIViewController {
         present(alert, animated: true)
     }
     
-    // MARK: - Speech Recognition
-    private func startRecording() {
-        hasSubmittedToConvex = false
-        currentTranscriptionText = ""
-        speechConfidence = 0.0
-        transcriptTextView.text = ""
-        
-        // Start mobile context collection
-        mobileContextCollector.startRecordingSession()
-        
-        recognitionTask?.cancel()
-        recognitionTask = nil
-        
-        let audioSession = AVAudioSession.sharedInstance()
-        do {
-            try audioSession.setCategory(.record, mode: .measurement, options: .duckOthers)
-            try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
-        } catch {
-            print("Audio session setup failed: \(error)")
-            return
-        }
-        
-        recognitionRequest = SFSpeechAudioBufferRecognitionRequest()
-        guard let recognitionRequest = recognitionRequest else {
-            print("Unable to create recognition request")
-            return
-        }
-        
-        recognitionRequest.shouldReportPartialResults = true
-        
-        recognitionTask = speechRecognizer?.recognitionTask(with: recognitionRequest) { [weak self] result, error in
-            DispatchQueue.main.async {
-                if let result = result {
-                    let transcribedText = result.bestTranscription.formattedString
-                    self?.updateTranscript(with: transcribedText)
-                    self?.currentTranscriptionText = transcribedText
-                    
-                    // Store speech confidence from the recognition result
-                    self?.speechConfidence = result.bestTranscription.segments.last?.confidence ?? 0.0
-                    
-                    if result.isFinal && self?.hasSubmittedToConvex == false {
-                        self?.sendTranscriptionToConvex(transcribedText)
-                        self?.hasSubmittedToConvex = true
-                    }
-                }
-                
-                if error != nil || result?.isFinal == true {
-                    self?.stopRecording()
-                }
-            }
-        }
-        
-        let inputNode = audioEngine.inputNode
-        let recordingFormat = inputNode.outputFormat(forBus: 0)
-        
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak self] buffer, _ in
-            recognitionRequest.append(buffer)
-            
-            // Calculate audio level for context collection
-            let channelData = buffer.floatChannelData?[0]
-            let channelDataValue = channelData?.pointee ?? 0.0
-            let audioLevel = 20.0 * log10(abs(channelDataValue))
-            
-            DispatchQueue.main.async {
-                self?.mobileContextCollector.updateAudioLevel(audioLevel)
-            }
-        }
-        
-        audioEngine.prepare()
-        
-        do {
-            try audioEngine.start()
-            isRecording = true
-            updateRecordingUI(recording: true)
-        } catch {
-            print("Audio engine start failed: \(error)")
-        }
-    }
-    
-    private func stopRecording() {
-        audioEngine.stop()
-        audioEngine.inputNode.removeTap(onBus: 0)
-        
-        recognitionRequest?.endAudio()
-        recognitionRequest = nil
-        recognitionTask = nil
-        
-        isRecording = false
-        updateRecordingUI(recording: false)
-        
-        if !currentTranscriptionText.isEmpty && !hasSubmittedToConvex {
-            sendTranscriptionToConvex(currentTranscriptionText)
-            hasSubmittedToConvex = true
-        }
-    }
-    
-    private func updateTranscript(with text: String) {
+    private func updateTranscriptDisplay(_ text: String) {
         transcriptTextView.text = text
         transcriptContainer.isHidden = text.isEmpty
     }
@@ -636,6 +565,126 @@ class ModernRecordingViewController: UIViewController {
             } catch {
                 print("Failed to send to Convex: \(error)")
             }
+        }
+    }
+    
+    // MARK: - Wake Word Detection Setup
+    
+    private func setupWakeWordDetection() {
+        wakeWordManager.delegate = self
+        wakeWordManager.enableSmartActivation()
+    }
+    
+    private func startWakeWordListening() {
+        wakeWordManager.startListening()
+        print("🎯 Wake word detection started")
+    }
+    
+    private func stopWakeWordListening() {
+        wakeWordManager.stopListening()
+        print("⏹ Wake word detection stopped")
+    }
+    
+    private func processTranscriptionForStopWords(_ transcription: String) {
+        let result = stopWordParser.parseTranscription(transcription)
+        
+        if let stopWord = result.stopWord {
+            switch stopWord.action {
+            case .sendChunk:
+                print("'Pau' detected - sending chunk and continuing")
+                currentTranscriptionText = result.cleanedText
+                updateTranscriptDisplay(result.cleanedText)
+                sendTranscriptionToConvex(result.cleanedText)
+                sessionManager.addChunk(result.cleanedText, wakeWord: "Pau")
+                // Stop, reset state, restart for next chunk
+                speechEngine.stopRecording()
+                hasSubmittedToConvex = false
+                currentTranscriptionText = ""
+                speechConfidence = 0.0
+                mobileContextCollector.startRecordingSession()
+                speechEngine.startRecording()
+
+            case .endSession:
+                print("'Pau Hana' detected - ending session")
+                currentTranscriptionText = result.cleanedText
+                updateTranscriptDisplay(result.cleanedText)
+                if !result.cleanedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    sendTranscriptionToConvex(result.cleanedText)
+                    sessionManager.addChunk(result.cleanedText, wakeWord: "Pau Hana")
+                }
+                sessionManager.endSession()
+                speechEngine.stopRecording()
+            }
+        } else {
+            // No stop word detected, update display normally
+            currentTranscriptionText = result.cleanedText
+            updateTranscriptDisplay(result.cleanedText)
+        }
+    }
+}
+
+// MARK: - SpeechEngineDelegate
+
+extension ModernRecordingViewController: SpeechEngineDelegate {
+
+    func speechEngine(_ engine: any SpeechEngine, didUpdateTranscript text: String, isFinal: Bool) {
+        processTranscriptionForStopWords(text)
+    }
+
+    func speechEngine(_ engine: any SpeechEngine, didUpdateConfidence confidence: Float) {
+        speechConfidence = confidence
+    }
+
+    func speechEngine(_ engine: any SpeechEngine, didUpdateAudioLevel level: Float) {
+        mobileContextCollector.updateAudioLevel(level)
+    }
+
+    func speechEngine(_ engine: any SpeechEngine, didChangeRecordingState isRecording: Bool) {
+        self.isRecording = isRecording
+        updateRecordingUI(recording: isRecording)
+
+        // When recording stops, submit to Convex if we haven't already
+        if !isRecording && !currentTranscriptionText.isEmpty && !hasSubmittedToConvex {
+            sendTranscriptionToConvex(currentTranscriptionText)
+            hasSubmittedToConvex = true
+        }
+    }
+
+    func speechEngine(_ engine: any SpeechEngine, didEncounterError error: Error) {
+        print("Speech engine error (\(engine.engineName)): \(error)")
+    }
+}
+
+// MARK: - WakeWordManagerDelegate
+
+extension ModernRecordingViewController {
+    func huiHuiDetected() {
+        print("'Hui Hui' detected - starting recording session")
+        let _ = sessionManager.startSession(activityMode: selectedActivityMode?.rawValue)
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, !self.speechEngine.isRecording else { return }
+            self.microphoneTapped()
+        }
+    }
+    
+    func wakeWordManagerDidStart() {
+        print("✅ Wake word manager started successfully")
+    }
+    
+    func wakeWordManagerDidStop() {
+        print("⏹ Wake word manager stopped")
+    }
+    
+    func wakeWordManagerError(_ error: Error) {
+        print("❌ Wake word manager error: \(error)")
+        
+        DispatchQueue.main.async { [weak self] in
+            // Show error to user
+            let alert = UIAlertController(title: "Wake Word Error", 
+                                        message: "There was an issue with wake word detection: \(error.localizedDescription)", 
+                                        preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            self?.present(alert, animated: true)
         }
     }
 }
