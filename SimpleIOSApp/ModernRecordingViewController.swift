@@ -291,6 +291,7 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
             activityModesStackView.topAnchor.constraint(equalTo: transcriptContainer.bottomAnchor, constant: 20),
             activityModesStackView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
             activityModesStackView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            activityModesStackView.bottomAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -100)
         ])
     }
     
@@ -596,8 +597,10 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
                 updateTranscriptDisplay(result.cleanedText)
                 sendTranscriptionToConvex(result.cleanedText)
                 sessionManager.addChunk(result.cleanedText, wakeWord: "Pau")
-                // Stop, reset state, restart for next chunk
+                // Mark submitted before stop to prevent double-send via delegate
+                hasSubmittedToConvex = true
                 speechEngine.stopRecording()
+                // Reset for next chunk
                 hasSubmittedToConvex = false
                 currentTranscriptionText = ""
                 speechConfidence = 0.0

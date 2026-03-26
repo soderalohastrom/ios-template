@@ -129,6 +129,7 @@ class SFSpeechEngine: NSObject, SpeechEngine, SFSpeechRecognizerDelegate {
         audioEngine.inputNode.removeTap(onBus: 0)
         recognitionRequest?.endAudio()
         recognitionRequest = nil
+        recognitionTask?.cancel()
         recognitionTask = nil
 
         isRecording = false

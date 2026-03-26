@@ -47,15 +47,16 @@ class SpeechAnalyzerEngine: NSObject, SpeechEngine {
 
     func startRecording() {
         guard !isRecording else { return }
+        isRecording = true // claim synchronously to prevent double-start
 
         Task {
             do {
                 try startAudioSession()
                 try await setupAnalyzerIfNeeded()
                 try startAudioEngine()
-                isRecording = true
                 delegate?.speechEngine(self, didChangeRecordingState: true)
             } catch {
+                isRecording = false // release on failure
                 delegate?.speechEngine(self, didEncounterError: error)
             }
         }
@@ -73,6 +74,12 @@ class SpeechAnalyzerEngine: NSObject, SpeechEngine {
 
         inputContinuation?.finish()
         inputContinuation = nil
+        analysisTask?.cancel()
+        analysisTask = nil
+        resultsTask?.cancel()
+        resultsTask = nil
+        analyzer = nil
+        transcriber = nil
 
         delegate?.speechEngine(self, didChangeRecordingState: false)
     }
