@@ -56,7 +56,7 @@ class ConvexManager: ObservableObject {
         )
         
         let payload = ConvexMutationPayload(
-            path: "thoughtsCore.js:addThought",
+            path: "thoughtsCore:addThought",
             args: args,
             format: "json"
         )
@@ -118,7 +118,7 @@ class ConvexManager: ObservableObject {
         )
         
         let payload = ConvexMutationPayload(
-            path: "thoughtsCore.js:addThought",
+            path: "thoughtsCore:addThought",
             args: args,
             format: "json"
         )
@@ -202,7 +202,7 @@ class ConvexManager: ObservableObject {
         
         let args = GetProcessedThoughtsRequest(sessionId: sessionId, zone: zone, isTodo: isTodo, limit: limit)
         let payload = ConvexQueryPayload(
-            path: "thoughtsCore.js:getProcessed",
+            path: "thoughtsCore:getProcessed",
             args: args,
             format: "json"
         )

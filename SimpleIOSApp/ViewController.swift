@@ -2,7 +2,7 @@ import UIKit
 import Speech
 import AVFoundation
 
-class ViewController: UIViewController {
+class ViewController: UIViewController, WakeWordManagerDelegate {
     
     // MARK: - UI Components
     private let titleLabel: UILabel = {
@@ -23,6 +23,32 @@ class ViewController: UIViewController {
         label.textAlignment = .center
         label.textColor = .systemGray
         label.numberOfLines = 0
+        return label
+    }()
+    
+    private let handsFreeToggle: UISwitch = {
+        let toggle = UISwitch()
+        toggle.translatesAutoresizingMaskIntoConstraints = false
+        toggle.isOn = false
+        toggle.onTintColor = .systemOrange
+        return toggle
+    }()
+    
+    private let handsFreeLabel: UILabel = {
+        let label = UILabel()
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.text = "Hands-Free Mode"
+        label.font = UIFont.systemFont(ofSize: 14, weight: .medium)
+        label.textColor = .label
+        return label
+    }()
+    
+    private let modeStatusLabel: UILabel = {
+        let label = UILabel()
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.text = "Manual Mode"
+        label.font = UIFont.systemFont(ofSize: 12, weight: .regular)
+        label.textColor = .systemGray
         return label
     }()
     
@@ -104,11 +130,25 @@ class ViewController: UIViewController {
     private var currentTranscriptionText: String = ""
     private var hasSubmittedToConvex: Bool = false
     
+    // MARK: - Dual-Mode System
+    private var wakeWordManager: WakeWordManager?
+    private var stopWordParser: StopWordParser?
+    private var isHandsFreeMode: Bool = false
+    
+    private enum HandsFreeState {
+        case standby        // Waiting for "Hui Hui"
+        case listening      // Recording after "Hui Hui"
+        case processing     // Processing "Pau" commands
+    }
+    
+    private var handsFreeState: HandsFreeState = .standby
+    
     // MARK: - Lifecycle
     override func viewDidLoad() {
         super.viewDidLoad()
         setupUI()
         setupConvex()
+        setupDualModeSystem()
         requestPermissions()
     }
     
@@ -122,10 +162,31 @@ class ViewController: UIViewController {
             convexManager = ConvexManager(deploymentUrl: Config.convexDeploymentURL)
             print("✅ Convex initialized successfully with URL: \(Config.convexDeploymentURL)")
             print("🆔 ConvexManager created: \(convexManager != nil)")
+            
+            // Share configuration with Share Extension
+            AppGroupManager.shareConvexConfig(
+                deploymentURL: Config.convexDeploymentURL,
+                accessKey: Config.picovoiceAccessKey
+            )
+            print("🌺 Configuration shared with Share Extension")
         } else {
             print("⚠️ Convex not initialized. Please update Config.convexDeploymentURL with your actual deployment URL.")
             print("Run 'npx convex dev' to get your deployment URL.")
         }
+    }
+    
+    // MARK: - Dual-Mode System Setup
+    private func setupDualModeSystem() {
+        print("🎯 Setting up dual-mode system...")
+        
+        // Initialize wake word manager
+        wakeWordManager = WakeWordManager()
+        wakeWordManager?.delegate = self
+        
+        // Initialize stop word parser
+        stopWordParser = StopWordParser()
+        
+        print("✅ Dual-mode system initialized")
     }
     
     // MARK: - UI Setup
@@ -135,6 +196,9 @@ class ViewController: UIViewController {
         view.addSubview(statusBadge)
         view.addSubview(titleLabel)
         view.addSubview(instructionLabel)
+        view.addSubview(handsFreeLabel)
+        view.addSubview(handsFreeToggle)
+        view.addSubview(modeStatusLabel)
         view.addSubview(recordButton)
         view.addSubview(statusLabel)
         view.addSubview(textView)
@@ -142,6 +206,7 @@ class ViewController: UIViewController {
         
         recordButton.addTarget(self, action: #selector(recordButtonTapped), for: .touchUpInside)
         clearButton.addTarget(self, action: #selector(clearButtonTapped), for: .touchUpInside)
+        handsFreeToggle.addTarget(self, action: #selector(handsFreeToggleTapped), for: .valueChanged)
         
         NSLayoutConstraint.activate([
             // Status Badge (top center)
@@ -160,8 +225,19 @@ class ViewController: UIViewController {
             instructionLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
             instructionLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
             
+            // Hands-Free Mode Controls
+            handsFreeLabel.topAnchor.constraint(equalTo: instructionLabel.bottomAnchor, constant: 20),
+            handsFreeLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            
+            handsFreeToggle.centerYAnchor.constraint(equalTo: handsFreeLabel.centerYAnchor),
+            handsFreeToggle.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            
+            modeStatusLabel.topAnchor.constraint(equalTo: handsFreeLabel.bottomAnchor, constant: 4),
+            modeStatusLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            modeStatusLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            
             // Record Button
-            recordButton.topAnchor.constraint(equalTo: instructionLabel.bottomAnchor, constant: 40),
+            recordButton.topAnchor.constraint(equalTo: modeStatusLabel.bottomAnchor, constant: 30),
             recordButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             recordButton.widthAnchor.constraint(equalToConstant: 100),
             recordButton.heightAnchor.constraint(equalToConstant: 100),
@@ -356,6 +432,9 @@ class ViewController: UIViewController {
         case waiting
         case recording
         case sending
+        case handsFreeStandby
+        case handsFreeListening
+        case handsFreeProcessing
     }
     
     private func updateAppState(_ state: AppState) {
@@ -399,6 +478,45 @@ class ViewController: UIViewController {
             
             statusLabel.text = "Syncing with Convex..."
             statusLabel.textColor = .systemBlue
+            
+        case .handsFreeStandby:
+            statusBadge.text = "Standby..."
+            statusBadge.backgroundColor = .systemOrange.withAlphaComponent(0.2)
+            statusBadge.textColor = .systemOrange
+            
+            // Update microphone button - inactive/waiting state
+            recordButton.setTitle("👂", for: .normal)
+            recordButton.backgroundColor = .systemOrange
+            recordButton.layer.removeAllAnimations()
+            
+            statusLabel.text = "Say \"Hui Hui\" to start"
+            statusLabel.textColor = .systemOrange
+            
+        case .handsFreeListening:
+            statusBadge.text = "Listening..."
+            statusBadge.backgroundColor = .systemGreen.withAlphaComponent(0.2)
+            statusBadge.textColor = .systemGreen
+            
+            // Update microphone button - active listening
+            recordButton.setTitle("🟢", for: .normal)
+            recordButton.backgroundColor = .systemGreen
+            recordButton.layer.removeAllAnimations()
+            
+            statusLabel.text = "Listening... Say \"Pau\" to send or \"Pau Hana\" to stop"
+            statusLabel.textColor = .systemGreen
+            
+        case .handsFreeProcessing:
+            statusBadge.text = "Processing..."
+            statusBadge.backgroundColor = .systemPurple.withAlphaComponent(0.2)
+            statusBadge.textColor = .systemPurple
+            
+            // Update microphone button - processing
+            recordButton.setTitle("⚙️", for: .normal)
+            recordButton.backgroundColor = .systemPurple
+            addShimmerEffect(to: recordButton)
+            
+            statusLabel.text = "Processing stop word command..."
+            statusLabel.textColor = .systemPurple
         }
     }
     
@@ -429,6 +547,54 @@ class ViewController: UIViewController {
         textView.textColor = .placeholderText
         currentTranscriptionText = ""
         hasSubmittedToConvex = false
+    }
+    
+    @objc private func handsFreeToggleTapped() {
+        isHandsFreeMode = handsFreeToggle.isOn
+        
+        if isHandsFreeMode {
+            // Switch to hands-free mode
+            print("🎯 Switching to Hands-Free Mode")
+            modeStatusLabel.text = "Hands-Free Mode - Standby"
+            updateInstructionText()
+            
+            // Disable manual recording button in hands-free mode
+            recordButton.isUserInteractionEnabled = false
+            recordButton.alpha = 0.6
+            
+            // Start wake word detection
+            wakeWordManager?.startListening()
+            updateAppState(.handsFreeStandby)
+            handsFreeState = .standby
+            
+        } else {
+            // Switch to manual mode
+            print("👆 Switching to Manual Mode")
+            modeStatusLabel.text = "Manual Mode"
+            updateInstructionText()
+            
+            // Re-enable manual recording button
+            recordButton.isUserInteractionEnabled = true
+            recordButton.alpha = 1.0
+            
+            // Stop wake word detection
+            wakeWordManager?.stopListening()
+            
+            // Stop any ongoing recording if in hands-free mode
+            if isRecording {
+                stopRecording()
+            }
+            
+            updateAppState(.waiting)
+        }
+    }
+    
+    private func updateInstructionText() {
+        if isHandsFreeMode {
+            instructionLabel.text = "Say \"Hui Hui\" to start, \"Pau\" to send, \"Pau Hana\" to stop"
+        } else {
+            instructionLabel.text = "Tap the microphone button and speak"
+        }
     }
     
     // MARK: - Convex Integration Methods
@@ -507,5 +673,182 @@ class ViewController: UIViewController {
                 }
             }
         }
+    }
+    
+    // MARK: - WakeWordManagerDelegate
+    
+    func huiHuiDetected() {
+        print("🎯 'Hui Hui' detected - starting hands-free recording")
+        guard isHandsFreeMode && handsFreeState == .standby else {
+            print("⚠️ Wake word detected but not in hands-free standby mode")
+            return
+        }
+        
+        // Transition to listening state
+        handsFreeState = .listening
+        modeStatusLabel.text = "Hands-Free Mode - Listening"
+        updateAppState(.handsFreeListening)
+        
+        // Start recording
+        startHandsFreeRecording()
+    }
+    
+    func wakeWordManagerDidStart() {
+        print("👂 Wake word detection started")
+    }
+    
+    func wakeWordManagerDidStop() {
+        print("⏹ Wake word detection stopped")
+    }
+    
+    func wakeWordManagerError(_ error: Error) {
+        print("❌ Wake word detection error: \(error)")
+        // Could show error to user or fall back to manual mode
+    }
+    
+    // MARK: - Hands-Free Recording Methods
+    
+    private func startHandsFreeRecording() {
+        // Reset submission flag for new recording
+        hasSubmittedToConvex = false
+        currentTranscriptionText = ""
+        
+        // Cancel any existing task
+        recognitionTask?.cancel()
+        recognitionTask = nil
+        
+        // Configure audio session
+        let audioSession = AVAudioSession.sharedInstance()
+        do {
+            try audioSession.setCategory(.record, mode: .measurement, options: .duckOthers)
+            try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
+        } catch {
+            print("Audio session setup failed: \(error)")
+            return
+        }
+        
+        // Create recognition request
+        recognitionRequest = SFSpeechAudioBufferRecognitionRequest()
+        guard let recognitionRequest = recognitionRequest else {
+            print("Unable to create recognition request")
+            return
+        }
+        
+        recognitionRequest.shouldReportPartialResults = true
+        
+        // Create recognition task with stop word detection
+        recognitionTask = speechRecognizer?.recognitionTask(with: recognitionRequest) { [weak self] result, error in
+            DispatchQueue.main.async {
+                if let result = result {
+                    let transcribedText = result.bestTranscription.formattedString
+                    print("🎙️ Hands-free STT result: '\(transcribedText)' (isFinal: \(result.isFinal))")
+                    self?.updateTextView(with: transcribedText)
+                    
+                    // Store the current transcription
+                    self?.currentTranscriptionText = transcribedText
+                    
+                    // Check for stop words
+                    if let parser = self?.stopWordParser {
+                        let parseResult = parser.parseTranscription(transcribedText)
+                        
+                        if let stopWord = parseResult.stopWord {
+                            print("🛑 Stop word detected: \(stopWord.displayName)")
+                            self?.handleStopWord(stopWord, cleanedText: parseResult.cleanedText)
+                            return
+                        }
+                    }
+                }
+                
+                if let error = error {
+                    print("❌ Hands-free STT error: \(error)")
+                }
+            }
+        }
+        
+        // Start audio engine
+        let inputNode = audioEngine.inputNode
+        let recordingFormat = inputNode.outputFormat(forBus: 0)
+        
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { buffer, _ in
+            recognitionRequest.append(buffer)
+        }
+        
+        audioEngine.prepare()
+        
+        do {
+            try audioEngine.start()
+            isRecording = true
+        } catch {
+            print("Audio engine start failed: \(error)")
+        }
+    }
+    
+    private func handleStopWord(_ stopWord: StopWord, cleanedText: String) {
+        print("🔄 Processing stop word: \(stopWord.displayName)")
+        updateAppState(.handsFreeProcessing)
+        handsFreeState = .processing
+        
+        switch stopWord.action {
+        case .sendChunk:
+            // "Pau" - Send current text and continue listening
+            print("📤 Pau detected - sending chunk and continuing")
+            
+            if !cleanedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                sendTranscriptionToConvex(cleanedText)
+            }
+            
+            // Clear text view and continue listening
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                self.textView.text = "Your transcribed text will appear here..."
+                self.textView.textColor = .placeholderText
+                self.currentTranscriptionText = ""
+                self.hasSubmittedToConvex = false
+                
+                // Return to listening state
+                self.handsFreeState = .listening
+                self.modeStatusLabel.text = "Hands-Free Mode - Listening"
+                self.updateAppState(.handsFreeListening)
+                
+                // Continue recording
+                self.startHandsFreeRecording()
+            }
+            
+        case .endSession:
+            // "Pau Hana" - Send final text and return to standby
+            print("🏁 Pau Hana detected - ending session")
+            
+            // Stop current recording
+            self.stopHandsFreeRecording()
+            
+            if !cleanedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                sendTranscriptionToConvex(cleanedText)
+            }
+            
+            // Return to standby after a brief delay
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                self.handsFreeState = .standby
+                self.modeStatusLabel.text = "Hands-Free Mode - Standby"
+                self.updateAppState(.handsFreeStandby)
+                
+                // Clear text view
+                self.textView.text = "Your transcribed text will appear here..."
+                self.textView.textColor = .placeholderText
+                self.currentTranscriptionText = ""
+                self.hasSubmittedToConvex = false
+            }
+        }
+    }
+    
+    private func stopHandsFreeRecording() {
+        audioEngine.stop()
+        if audioEngine.inputNode.numberOfInputs > 0 {
+            audioEngine.inputNode.removeTap(onBus: 0)
+        }
+        
+        recognitionRequest?.endAudio()
+        recognitionRequest = nil
+        recognitionTask = nil
+        
+        isRecording = false
     }
 }
