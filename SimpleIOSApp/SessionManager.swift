@@ -7,12 +7,18 @@ import AVFoundation
 import UIKit
 
 class SessionManager: NSObject {
+    enum SessionMode {
+        case handsFree
+        case manual
+    }
+
     // MARK: - Properties
     private var currentSessionId: String?
     private var sessionStartTime: Int64?
     private var relativePosition: Int = 0
     private var isSessionActive: Bool = false
     private var sessionChunks: [(text: String, timestamp: Int64, wakeWord: String)] = []
+    private var currentSessionMode: SessionMode?
     
     // Context tracking
     private var currentActivityMode: String?
@@ -30,68 +36,46 @@ class SessionManager: NSObject {
     
     /// Start a new session triggered by "Hui Hui"
     @discardableResult
-    func startSession(activityMode: String? = nil) -> WakeWordSessionContext {
+    func startSession(activityMode: String? = nil, mode: SessionMode = .handsFree) -> WakeWordSessionContext {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
-        
-        // Generate session ID based on 30-minute windows
-        let thirtyMinuteInterval: Int64 = 30 * 60 * 1000 // 30 minutes in milliseconds
-        let sessionWindow = now / thirtyMinuteInterval
-        currentSessionId = "session-\(sessionWindow)"
-        
+
+        currentSessionId = generateSessionId(at: now, mode: mode)
         sessionStartTime = now
         relativePosition = 0
         isSessionActive = true
         sessionChunks = []
         currentActivityMode = activityMode
+        currentSessionMode = mode
         
         // Request location if authorized
         requestLocationIfNeeded()
         
         print("🚀 Session started: \(currentSessionId ?? "")")
         print("   📍 Activity mode: \(activityMode ?? "none")")
-        
-        return createSessionContext(wakeWord: "Hui Hui")
+
+        return snapshotSessionContext(wakeWord: "Hui Hui")
     }
     
     /// Create context for a thought chunk
     func createSessionContext(wakeWord: String) -> WakeWordSessionContext {
+        if !isSessionActive || currentSessionId == nil || sessionStartTime == nil {
+            // Auto-start session if none active
+            print("⚠️ No active session - auto-starting")
+            _ = startSession(mode: .manual)
+        }
+
         guard isSessionActive,
               let sessionId = currentSessionId,
               let startTime = sessionStartTime else {
-            // Auto-start session if none active
-            print("⚠️ No active session - auto-starting")
-            return startSession()
+            fatalError("Session should be active after auto-start")
         }
         
         relativePosition += 1
-        
-        // Get device info
-        let device = UIDevice.current
-        let deviceInfo = "\(device.model) iOS \(device.systemVersion)"
-        
-        // Get battery level
-        device.isBatteryMonitoringEnabled = true
-        let batteryLevel = device.batteryLevel > 0 ? device.batteryLevel : nil
-        
-        // Get audio input source (simplified)
-        let audioInputSource = getCurrentAudioRoute()
-        
-        return WakeWordSessionContext(
+        return buildSessionContext(
             sessionId: sessionId,
-            sessionStart: startTime,
+            startTime: startTime,
             relativePosition: relativePosition,
-            device: deviceInfo,
-            location: formatLocation(sessionLocation),
-            mood: currentActivityMode,
-            wakeWord: wakeWord,
-            isRealTime: true,
-            batchGroup: nil,
-            batteryLevel: batteryLevel,
-            audioInputSource: audioInputSource,
-            speechConfidence: nil, // Will be set by caller if available
-            audioLevel: nil,       // Will be set by caller if available
-            recordingDuration: nil, // Will be set by caller if available
-            interruptions: nil     // Will be set by caller if available
+            wakeWord: wakeWord
         )
     }
     
@@ -127,6 +111,7 @@ class SessionManager: NSObject {
         sessionChunks = []
         currentActivityMode = nil
         sessionLocation = nil
+        currentSessionMode = nil
     }
     
     /// Pause the current session without ending it
@@ -214,6 +199,65 @@ class SessionManager: NSObject {
     private func formatLocation(_ location: CLLocationCoordinate2D?) -> String? {
         guard let location = location else { return nil }
         return "\(location.latitude),\(location.longitude)"
+    }
+
+    private func generateSessionId(at now: Int64, mode: SessionMode) -> String {
+        switch mode {
+        case .handsFree:
+            let thirtyMinuteInterval: Int64 = 30 * 60 * 1000
+            let sessionWindow = now / thirtyMinuteInterval
+            return "session-\(sessionWindow)"
+        case .manual:
+            return "session-\(now)-\(shortSessionSuffix())"
+        }
+    }
+
+    private func shortSessionSuffix() -> String {
+        String(UUID().uuidString.prefix(4)).lowercased()
+    }
+
+    private func snapshotSessionContext(wakeWord: String) -> WakeWordSessionContext {
+        guard let sessionId = currentSessionId, let startTime = sessionStartTime else {
+            fatalError("Cannot snapshot session context without an active session")
+        }
+        return buildSessionContext(
+            sessionId: sessionId,
+            startTime: startTime,
+            relativePosition: relativePosition,
+            wakeWord: wakeWord
+        )
+    }
+
+    private func buildSessionContext(
+        sessionId: String,
+        startTime: Int64,
+        relativePosition: Int,
+        wakeWord: String
+    ) -> WakeWordSessionContext {
+        let device = UIDevice.current
+        let deviceInfo = "\(device.model) iOS \(device.systemVersion)"
+
+        device.isBatteryMonitoringEnabled = true
+        let batteryLevel = device.batteryLevel > 0 ? device.batteryLevel : nil
+        let audioInputSource = getCurrentAudioRoute()
+
+        return WakeWordSessionContext(
+            sessionId: sessionId,
+            sessionStart: startTime,
+            relativePosition: relativePosition,
+            device: deviceInfo,
+            location: formatLocation(sessionLocation),
+            mood: currentActivityMode,
+            wakeWord: wakeWord,
+            isRealTime: true,
+            batchGroup: nil,
+            batteryLevel: batteryLevel,
+            audioInputSource: audioInputSource,
+            speechConfidence: nil,
+            audioLevel: nil,
+            recordingDuration: nil,
+            interruptions: nil
+        )
     }
 }
 

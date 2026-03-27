@@ -178,11 +178,19 @@ class ViewController: UIViewController, WakeWordManagerDelegate {
     // MARK: - Dual-Mode System Setup
     private func setupDualModeSystem() {
         print("🎯 Setting up dual-mode system...")
-        
-        // Initialize wake word manager
-        wakeWordManager = WakeWordManager()
-        wakeWordManager?.delegate = self
-        
+
+        if Config.enableWakeWordDetection {
+            wakeWordManager = WakeWordManager()
+            wakeWordManager?.delegate = self
+        } else {
+            wakeWordManager = nil
+            handsFreeToggle.isOn = false
+            handsFreeToggle.isEnabled = false
+            handsFreeToggle.alpha = 0.5
+            handsFreeLabel.text = "Hands-Free Mode (disabled for testing)"
+            modeStatusLabel.text = "Manual Mode"
+        }
+
         // Initialize stop word parser
         stopWordParser = StopWordParser()
         
@@ -308,6 +316,8 @@ class ViewController: UIViewController, WakeWordManagerDelegate {
     }
     
     private func startRecording() {
+        convexManager?.beginManualSession()
+
         // Reset submission flag for new recording
         hasSubmittedToConvex = false
         currentTranscriptionText = ""
@@ -550,6 +560,14 @@ class ViewController: UIViewController, WakeWordManagerDelegate {
     }
     
     @objc private func handsFreeToggleTapped() {
+        guard Config.enableWakeWordDetection else {
+            handsFreeToggle.setOn(false, animated: true)
+            isHandsFreeMode = false
+            modeStatusLabel.text = "Manual Mode"
+            updateInstructionText()
+            return
+        }
+
         isHandsFreeMode = handsFreeToggle.isOn
         
         if isHandsFreeMode {
@@ -590,7 +608,7 @@ class ViewController: UIViewController, WakeWordManagerDelegate {
     }
     
     private func updateInstructionText() {
-        if isHandsFreeMode {
+        if Config.enableWakeWordDetection && isHandsFreeMode {
             instructionLabel.text = "Say \"Hui Hui\" to start, \"Pau\" to send, \"Pau Hana\" to stop"
         } else {
             instructionLabel.text = "Tap the microphone button and speak"
@@ -600,6 +618,13 @@ class ViewController: UIViewController, WakeWordManagerDelegate {
     // MARK: - Convex Integration Methods
     
     private func sendTranscriptionToConvex(_ text: String) {
+        Task {
+            _ = try? await sendTranscriptionToConvexAsync(text)
+        }
+    }
+
+    @discardableResult
+    private func sendTranscriptionToConvexAsync(_ text: String) async throws -> String? {
         print("📤 sendTranscriptionToConvex called with text: '\(text)'")
         print("🔍 ConvexManager exists: \(convexManager != nil)")
         
@@ -607,7 +632,7 @@ class ViewController: UIViewController, WakeWordManagerDelegate {
             print("❌ ConvexManager not initialized or text is empty")
             print("   - ConvexManager: \(convexManager != nil)")
             print("   - Text empty: \(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)")
-            return
+            return nil
         }
         
         // Show sending state immediately with shimmer
@@ -616,61 +641,74 @@ class ViewController: UIViewController, WakeWordManagerDelegate {
             self.updateAppState(.sending)
         }
         
-        // Send to Convex asynchronously
+        do {
+            let thoughtId = try await convexManager.addThought(with: text, rawTranscript: text)
+            print("Successfully sent transcription to Convex. thoughtId=\(thoughtId). Text: \(text.prefix(50))...")
+            
+            // Optional verification: fetch and print processed thoughts (limit 10)
+            do {
+                let thoughts = try await convexManager.getProcessedThoughts(limit: 10)
+                print("Recent processed thoughts (\(thoughts.count)):")
+                for t in thoughts.prefix(10) {
+                    print("- [\(t.id)] \(t.content)")
+                    if let zone = t.hawaiianZone {
+                        print("  Zone: \(zone) (confidence: \(t.zoneConfidence ?? 0.0))")
+                    }
+                    if let isTodo = t.isTodo, isTodo {
+                        let action = t.todoAction ?? "N/A"
+                        let deadline = t.todoDeadline ?? "N/A"
+                        print("  Todo: \(action) by \(deadline)")
+                    }
+                }
+            } catch {
+                print("Fetching processed thoughts failed: \(error)")
+            }
+
+            DispatchQueue.main.async {
+                self.updateAppState(.waiting)
+                self.statusLabel.text = "✅ Text saved to database"
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                    if !self.isRecording {
+                        self.statusLabel.text = "Ready to record"
+                    }
+                }
+            }
+            return thoughtId
+
+        } catch {
+            print("Failed to send transcription to Convex: \(error)")
+
+            DispatchQueue.main.async {
+                self.updateAppState(.waiting)
+                self.statusLabel.text = "❌ Failed to save to database"
+                self.statusLabel.textColor = .systemRed
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+                    self.statusLabel.textColor = .systemGray2
+                    if !self.isRecording {
+                        self.statusLabel.text = "Ready to record"
+                    }
+                }
+            }
+            throw error
+        }
+    }
+
+    private func endCurrentSessionInConvex(triggerSource: String = "pau_hana") {
+        guard let convexManager = convexManager else {
+            print("❌ ConvexManager not initialized for endSession")
+            return
+        }
+
         Task {
             do {
-                let thoughtId = try await convexManager.addThought(with: text, rawTranscript: text)
-                print("Successfully sent transcription to Convex. thoughtId=\(thoughtId). Text: \(text.prefix(50))...")
-                
-                // Optional verification: fetch and print processed thoughts (limit 10)
-                do {
-                    let thoughts = try await convexManager.getProcessedThoughts(limit: 10)
-                    print("Recent processed thoughts (\(thoughts.count)):")
-                    for t in thoughts.prefix(10) {
-                        print("- [\(t.id)] \(t.content)")
-                        if let zone = t.hawaiianZone {
-                            print("  Zone: \(zone) (confidence: \(t.zoneConfidence ?? 0.0))")
-                        }
-                        if let isTodo = t.isTodo, isTodo {
-                            let action = t.todoAction ?? "N/A"
-                            let deadline = t.todoDeadline ?? "N/A"
-                            print("  Todo: \(action) by \(deadline)")
-                        }
-                    }
-                } catch {
-                    print("Fetching processed thoughts failed: \(error)")
-                }
-                
-                DispatchQueue.main.async {
-                    // Show success indicator and return to waiting state
-                    self.updateAppState(.waiting)
-                    self.statusLabel.text = "✅ Text saved to database"
-                    
-                    // Reset status after 2 seconds
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                        if !self.isRecording {
-                            self.statusLabel.text = "Ready to record"
-                        }
-                    }
-                }
-                
+                let closureId = try await convexManager.endSession(
+                    sessionId: convexManager.currentSessionId,
+                    triggerSource: triggerSource
+                )
+                print("🏁 Successfully ended Convex session: \(closureId)")
+                convexManager.endManualSession()
             } catch {
-                print("Failed to send transcription to Convex: \(error)")
-                
-                DispatchQueue.main.async {
-                    // Show error indicator and return to waiting state
-                    self.updateAppState(.waiting)
-                    self.statusLabel.text = "❌ Failed to save to database"
-                    self.statusLabel.textColor = .systemRed
-                    
-                    // Reset status after 3 seconds
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
-                        self.statusLabel.textColor = .systemGray2
-                        if !self.isRecording {
-                            self.statusLabel.text = "Ready to record"
-                        }
-                    }
-                }
+                print("❌ Failed to end Convex session: \(error)")
             }
         }
     }
@@ -820,8 +858,15 @@ class ViewController: UIViewController, WakeWordManagerDelegate {
             // Stop current recording
             self.stopHandsFreeRecording()
             
-            if !cleanedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                sendTranscriptionToConvex(cleanedText)
+            Task {
+                if !cleanedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    do {
+                        try await self.sendTranscriptionToConvexAsync(cleanedText)
+                    } catch {
+                        print("❌ Failed to send final Pau Hana chunk: \(error)")
+                    }
+                }
+                self.endCurrentSessionInConvex()
             }
             
             // Return to standby after a brief delay

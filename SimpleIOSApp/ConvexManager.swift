@@ -7,8 +7,8 @@ class ConvexManager: ObservableObject {
     private let session: URLSession
     
     // Temporary M1 session state (synthesized in manager)
-    private let sessionStartMs: Int64
-    private let synthesizedSessionId: String
+    private var sessionStartMs: Int64
+    private var synthesizedSessionId: String
     private var relativePosition: Int = 0
     
     @Published var isConnected = false
@@ -21,7 +21,7 @@ class ConvexManager: ObservableObject {
         // Temporary M1 session state
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         self.sessionStartMs = nowMs
-        self.synthesizedSessionId = "session-\(nowMs)"
+        self.synthesizedSessionId = Self.makeManualSessionId(nowMs)
         
         setupConnection()
     }
@@ -31,6 +31,17 @@ class ConvexManager: ObservableObject {
         self.isConnected = true
         print("ConvexManager initialized for: \(deploymentUrl)")
         print("M1 Session synthesized: id=\(synthesizedSessionId) startMs=\(sessionStartMs)")
+    }
+
+    func beginManualSession() {
+        sessionStartMs = Int64(Date().timeIntervalSince1970 * 1000)
+        synthesizedSessionId = Self.makeManualSessionId(sessionStartMs)
+        relativePosition = 0
+        print("🆕 ConvexManager manual session started: \(synthesizedSessionId)")
+    }
+
+    func endManualSession() {
+        relativePosition = 0
     }
     
     // MARK: - M1: Thoughts API (Option A)
@@ -62,6 +73,28 @@ class ConvexManager: ObservableObject {
         )
         
         return try await executeThoughtMutation(payload: payload, url: url)
+    }
+
+    /// Signals that a Pau-delimited session has ended and should be batch-processed.
+    func endSession(sessionId: String,
+                    activity: String? = nil,
+                    triggerSource: String? = "pau_hana") async throws -> String {
+        let endpoint = "\(deploymentUrl)/api/mutation"
+        guard let url = URL(string: endpoint) else {
+            throw ConvexError.invalidURL
+        }
+
+        let payload = ConvexMutationPayload(
+            path: "thoughtsCore:endSession",
+            args: EndSessionRequest(
+                sessionId: sessionId,
+                activity: activity,
+                triggerSource: triggerSource
+            ),
+            format: "json"
+        )
+
+        return try await executeMutation(payload: payload, url: url)
     }
     
     /// Legacy method for backwards compatibility
@@ -128,6 +161,10 @@ class ConvexManager: ObservableObject {
     
     // MARK: - Private Helper Methods
     private func executeThoughtMutation(payload: ConvexMutationPayload<AddThoughtRequest>, url: URL) async throws -> String {
+        return try await executeMutation(payload: payload, url: url)
+    }
+
+    private func executeMutation<Args: Codable>(payload: ConvexMutationPayload<Args>, url: URL) async throws -> String {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -249,6 +286,11 @@ class ConvexManager: ObservableObject {
     var currentSessionId: String {
         synthesizedSessionId
     }
+
+    private static func makeManualSessionId(_ nowMs: Int64) -> String {
+        let suffix = String(UUID().uuidString.prefix(4)).lowercased()
+        return "session-\(nowMs)-\(suffix)"
+    }
 }
 
 // MARK: - Option A: Models (embedded in this file for M1)
@@ -290,6 +332,12 @@ struct AddThoughtRequest: Codable {
     let sessionContext: SessionContext
     let pauseBefore: Double?
     let referencesPrevious: Bool?
+}
+
+struct EndSessionRequest: Codable {
+    let sessionId: String
+    let activity: String?
+    let triggerSource: String?
 }
 
 struct SessionContext: Codable {

@@ -105,9 +105,12 @@ class SFSpeechEngine: NSObject, SpeechEngine, SFSpeechRecognizerDelegate {
 
             // Calculate audio level
             if let channelData = buffer.floatChannelData?[0] {
-                let level = 20.0 * log10(abs(channelData.pointee))
-                DispatchQueue.main.async {
-                    self.delegate?.speechEngine(self, didUpdateAudioLevel: level)
+                let sample = abs(channelData.pointee)
+                let level = sample > 0 ? 20.0 * log10(sample) : -160.0
+                if level.isFinite {
+                    DispatchQueue.main.async {
+                        self.delegate?.speechEngine(self, didUpdateAudioLevel: level)
+                    }
                 }
             }
         }

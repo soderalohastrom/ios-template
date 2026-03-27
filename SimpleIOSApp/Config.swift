@@ -3,8 +3,8 @@ import Foundation
 struct Config {
     // MARK: - Convex Configuration
     
-    /// Your Convex deployment URL (Updated to flexible-cat-284 deployment)
-    static let convexDeploymentURL = "https://flexible-cat-284.convex.cloud"
+    /// Active Convex deployment URL for hui-hui-core session processing
+    static let convexDeploymentURL = "https://aware-lobster-780.convex.cloud"
     
     // MARK: - Picovoice Configuration
     
@@ -13,6 +13,9 @@ struct Config {
     
     /// Wake word sensitivity (0.0 - 1.0, higher = more sensitive)
     static let wakeWordSensitivity: Float = 0.5
+
+    /// Enable Porcupine wake word detection. Keep this off for basic mic-driven testing.
+    static let enableWakeWordDetection = false
     
     // MARK: - Stop Word Configuration
     

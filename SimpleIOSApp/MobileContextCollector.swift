@@ -86,9 +86,11 @@ class MobileContextCollector: NSObject, ObservableObject {
         recordingStartTime = Date()
         interruptionCount = 0
         lastAudioLevel = 0.0
+        backgroundNoiseLevel = 0.0
     }
     
     func updateAudioLevel(_ level: Float) {
+        guard level.isFinite else { return }
         lastAudioLevel = level
         
         // Simple noise floor estimation (more sophisticated algorithms could be used)
@@ -141,9 +143,9 @@ class MobileContextCollector: NSObject, ObservableObject {
             locationAccuracy: locationAccuracy,
             
             // Audio quality metrics
-            speechConfidence: speechConfidence,
-            audioLevel: lastAudioLevel != 0.0 ? lastAudioLevel : nil,
-            backgroundNoiseLevel: backgroundNoiseLevel != 0.0 ? backgroundNoiseLevel : nil,
+            speechConfidence: speechConfidence?.finiteOrNil,
+            audioLevel: lastAudioLevel.nonZeroFiniteOrNil,
+            backgroundNoiseLevel: backgroundNoiseLevel.nonZeroFiniteOrNil,
             recordingDuration: endRecordingSession(),
             interruptions: interruptionCount > 0 ? interruptionCount : nil
         )
@@ -198,6 +200,17 @@ class MobileContextCollector: NSObject, ObservableObject {
     deinit {
         networkMonitor.cancel()
         NotificationCenter.default.removeObserver(self)
+    }
+}
+
+private extension Float {
+    var finiteOrNil: Float? {
+        isFinite ? self : nil
+    }
+
+    var nonZeroFiniteOrNil: Float? {
+        guard isFinite, self != 0 else { return nil }
+        return self
     }
 }
 

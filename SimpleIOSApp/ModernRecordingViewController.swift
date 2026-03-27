@@ -102,6 +102,7 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
     private var convexManager: ConvexManager?
     private var currentTranscriptionText: String = ""
     private var hasSubmittedToConvex: Bool = false
+    private var pendingSessionClosureTrigger: String?
     
     // MARK: - Mobile Context Collection
     private var mobileContextCollector = MobileContextCollector()
@@ -170,19 +171,27 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
         setupUI()
         setupConvex()
         setupMobileContext()
-        setupWakeWordDetection()
+        if Config.enableWakeWordDetection {
+            setupWakeWordDetection()
+        } else {
+            print("ℹ️ Wake word detection disabled in Config; manual mic control is active")
+        }
         setupSpeechEngine()
         setupNavigationBar()
     }
     
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        startWakeWordListening()
+        if Config.enableWakeWordDetection {
+            startWakeWordListening()
+        }
     }
     
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        stopWakeWordListening()
+        if Config.enableWakeWordDetection {
+            stopWakeWordListening()
+        }
     }
     
     // MARK: - Mobile Context Setup
@@ -417,9 +426,15 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
     // MARK: - Actions
     @objc private func microphoneTapped() {
         if speechEngine.isRecording {
+            pendingSessionClosureTrigger = "manual_stop"
             speechEngine.stopRecording()
         } else {
+            let _ = sessionManager.startSession(
+                activityMode: selectedActivityMode?.rawValue,
+                mode: .manual
+            )
             hasSubmittedToConvex = false
+            pendingSessionClosureTrigger = nil
             currentTranscriptionText = ""
             speechConfidence = 0.0
             transcriptTextView.text = ""
@@ -468,6 +483,12 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
         transcriptTextView.text = text
         transcriptContainer.isHidden = text.isEmpty
     }
+
+    private func clearTranscriptDisplay() {
+        currentTranscriptionText = ""
+        speechConfidence = 0.0
+        updateTranscriptDisplay("")
+    }
     
     private func updateRecordingUI(recording: Bool) {
         if recording {
@@ -512,59 +533,81 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
     }
     
     // MARK: - Convex Integration
-    private func sendTranscriptionToConvex(_ text: String) {
+    private func sendTranscriptionToConvex(_ text: String, wakeWord: String = "Pau") {
+        Task {
+            _ = try? await sendTranscriptionToConvexAsync(text, wakeWord: wakeWord)
+        }
+    }
+
+    @discardableResult
+    private func sendTranscriptionToConvexAsync(_ text: String, wakeWord: String = "Pau") async throws -> String? {
         guard let convexManager = convexManager, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             print("ConvexManager not initialized or text is empty")
+            return nil
+        }
+
+        // Collect comprehensive mobile context while preserving the session-managed id/order.
+        let mobileContext = mobileContextCollector.collectCurrentContext(speechConfidence: speechConfidence)
+        let wakeContext = sessionManager.createSessionContext(wakeWord: wakeWord)
+        let sessionContext = SessionContext(
+            sessionId: wakeContext.sessionId,
+            location: mobileContext.location ?? wakeContext.location,
+            device: mobileContext.device ?? wakeContext.device,
+            relativePosition: wakeContext.relativePosition,
+            activity: selectedActivityMode?.rawValue,
+            companionCount: mobileContext.companionCount,
+            audioEnvironment: mobileContext.audioEnvironment,
+            emotionalTrigger: mobileContext.emotionalTrigger,
+            batteryLevel: mobileContext.batteryLevel ?? wakeContext.batteryLevel,
+            networkType: mobileContext.networkType,
+            audioInputSource: mobileContext.audioInputSource ?? wakeContext.audioInputSource,
+            latitude: mobileContext.latitude,
+            longitude: mobileContext.longitude,
+            locationAccuracy: mobileContext.locationAccuracy,
+            speechConfidence: mobileContext.speechConfidence ?? wakeContext.speechConfidence,
+            audioLevel: mobileContext.audioLevel ?? wakeContext.audioLevel,
+            backgroundNoiseLevel: mobileContext.backgroundNoiseLevel,
+            recordingDuration: mobileContext.recordingDuration ?? wakeContext.recordingDuration,
+            interruptions: mobileContext.interruptions ?? wakeContext.interruptions
+        )
+
+        let thoughtId = try await convexManager.addThoughtWithContext(
+            content: text,
+            rawTranscript: text,
+            sessionContext: sessionContext
+        )
+
+        print("🌺 Successfully sent to Convex:")
+        print("   thoughtId: \(thoughtId)")
+        print("   activity: \(selectedActivityMode?.rawValue ?? "none")")
+        print("   battery: \(sessionContext.batteryLevel ?? -1)")
+        print("   network: \(sessionContext.networkType ?? "unknown")")
+        print("   audioSource: \(sessionContext.audioInputSource ?? "unknown")")
+        print("   confidence: \(sessionContext.speechConfidence ?? 0.0)")
+        if let lat = sessionContext.latitude, let lng = sessionContext.longitude {
+            print("   location: \(lat), \(lng)")
+        }
+        return thoughtId
+    }
+
+    private func endSessionInConvex(triggerSource: String = "pau_hana") {
+        guard let convexManager = convexManager else {
+            print("ConvexManager not initialized for endSession")
             return
         }
-        
+        let sessionId = sessionManager.getSessionAnalytics()?.sessionId ?? mobileContextCollector.collectCurrentContext(speechConfidence: nil).sessionId
+
         Task {
             do {
-                // Collect comprehensive mobile context
-                var sessionContext = mobileContextCollector.collectCurrentContext(speechConfidence: speechConfidence)
-                
-                // Add activity mode to the context (nil if none selected)
-                sessionContext = SessionContext(
-                    sessionId: sessionContext.sessionId,
-                    location: sessionContext.location,
-                    device: sessionContext.device,
-                    relativePosition: sessionContext.relativePosition,
+                let closureId = try await convexManager.endSession(
+                    sessionId: sessionId,
                     activity: selectedActivityMode?.rawValue,
-                    companionCount: sessionContext.companionCount,
-                    audioEnvironment: sessionContext.audioEnvironment,
-                    emotionalTrigger: sessionContext.emotionalTrigger,
-                    batteryLevel: sessionContext.batteryLevel,
-                    networkType: sessionContext.networkType,
-                    audioInputSource: sessionContext.audioInputSource,
-                    latitude: sessionContext.latitude,
-                    longitude: sessionContext.longitude,
-                    locationAccuracy: sessionContext.locationAccuracy,
-                    speechConfidence: sessionContext.speechConfidence,
-                    audioLevel: sessionContext.audioLevel,
-                    backgroundNoiseLevel: sessionContext.backgroundNoiseLevel,
-                    recordingDuration: sessionContext.recordingDuration,
-                    interruptions: sessionContext.interruptions
+                    triggerSource: triggerSource
                 )
-                
-                let thoughtId = try await convexManager.addThoughtWithContext(
-                    content: text,
-                    rawTranscript: text,
-                    sessionContext: sessionContext
-                )
-                
-                print("🌺 Successfully sent to Convex:")
-                print("   thoughtId: \(thoughtId)")
-                print("   activity: \(selectedActivityMode?.rawValue ?? "none")")
-                print("   battery: \(sessionContext.batteryLevel ?? -1)")
-                print("   network: \(sessionContext.networkType ?? "unknown")")
-                print("   audioSource: \(sessionContext.audioInputSource ?? "unknown")")
-                print("   confidence: \(sessionContext.speechConfidence ?? 0.0)")
-                if let lat = sessionContext.latitude, let lng = sessionContext.longitude {
-                    print("   location: \(lat), \(lng)")
-                }
-                
+                print("🏁 Successfully ended Convex session: \(closureId) for \(sessionId)")
+                self.clearTranscriptDisplay()
             } catch {
-                print("Failed to send to Convex: \(error)")
+                print("Failed to end Convex session: \(error)")
             }
         }
     }
@@ -572,16 +615,19 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
     // MARK: - Wake Word Detection Setup
     
     private func setupWakeWordDetection() {
+        guard Config.enableWakeWordDetection else { return }
         wakeWordManager.delegate = self
         wakeWordManager.enableSmartActivation()
     }
     
     private func startWakeWordListening() {
+        guard Config.enableWakeWordDetection else { return }
         wakeWordManager.startListening()
         print("🎯 Wake word detection started")
     }
     
     private func stopWakeWordListening() {
+        guard Config.enableWakeWordDetection else { return }
         wakeWordManager.stopListening()
         print("⏹ Wake word detection stopped")
     }
@@ -595,10 +641,11 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
                 print("'Pau' detected - sending chunk and continuing")
                 currentTranscriptionText = result.cleanedText
                 updateTranscriptDisplay(result.cleanedText)
-                sendTranscriptionToConvex(result.cleanedText)
+                sendTranscriptionToConvex(result.cleanedText, wakeWord: "Pau")
                 sessionManager.addChunk(result.cleanedText, wakeWord: "Pau")
                 // Mark submitted before stop to prevent double-send via delegate
                 hasSubmittedToConvex = true
+                pendingSessionClosureTrigger = nil
                 speechEngine.stopRecording()
                 // Reset for next chunk
                 hasSubmittedToConvex = false
@@ -611,12 +658,21 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
                 print("'Pau Hana' detected - ending session")
                 currentTranscriptionText = result.cleanedText
                 updateTranscriptDisplay(result.cleanedText)
-                if !result.cleanedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    sendTranscriptionToConvex(result.cleanedText)
-                    sessionManager.addChunk(result.cleanedText, wakeWord: "Pau Hana")
+                hasSubmittedToConvex = true
+                pendingSessionClosureTrigger = nil
+                Task {
+                    if !result.cleanedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        do {
+                            try await self.sendTranscriptionToConvexAsync(result.cleanedText, wakeWord: "Pau Hana")
+                            self.sessionManager.addChunk(result.cleanedText, wakeWord: "Pau Hana")
+                        } catch {
+                            print("Failed to send final Pau Hana chunk: \(error)")
+                        }
+                    }
+                    self.endSessionInConvex()
+                    self.sessionManager.endSession()
+                    self.speechEngine.stopRecording()
                 }
-                sessionManager.endSession()
-                speechEngine.stopRecording()
             }
         } else {
             // No stop word detected, update display normally
@@ -646,10 +702,42 @@ extension ModernRecordingViewController: SpeechEngineDelegate {
         self.isRecording = isRecording
         updateRecordingUI(recording: isRecording)
 
-        // When recording stops, submit to Convex if we haven't already
-        if !isRecording && !currentTranscriptionText.isEmpty && !hasSubmittedToConvex {
-            sendTranscriptionToConvex(currentTranscriptionText)
-            hasSubmittedToConvex = true
+        guard !isRecording else { return }
+
+        if let triggerSource = pendingSessionClosureTrigger {
+            let finalText = currentTranscriptionText
+            pendingSessionClosureTrigger = nil
+
+            Task {
+                if !finalText.isEmpty && !self.hasSubmittedToConvex {
+                    do {
+                        try await self.sendTranscriptionToConvexAsync(finalText, wakeWord: "Manual")
+                        self.sessionManager.addChunk(finalText, wakeWord: "Manual")
+                        self.hasSubmittedToConvex = true
+                    } catch {
+                        print("Failed to send final manual chunk: \(error)")
+                    }
+                }
+
+                self.endSessionInConvex(triggerSource: triggerSource)
+                self.sessionManager.endSession()
+            }
+            return
+        }
+
+        // When recording stops without a pending close, submit any unsent manual chunk.
+        if !currentTranscriptionText.isEmpty && !hasSubmittedToConvex {
+            let finalText = currentTranscriptionText
+            Task {
+                do {
+                    try await self.sendTranscriptionToConvexAsync(finalText, wakeWord: "Manual")
+                    self.sessionManager.addChunk(finalText, wakeWord: "Manual")
+                    self.hasSubmittedToConvex = true
+                    self.clearTranscriptDisplay()
+                } catch {
+                    print("Failed to send final manual chunk without closure: \(error)")
+                }
+            }
         }
     }
 
@@ -662,8 +750,12 @@ extension ModernRecordingViewController: SpeechEngineDelegate {
 
 extension ModernRecordingViewController {
     func huiHuiDetected() {
+        guard Config.enableWakeWordDetection else { return }
         print("'Hui Hui' detected - starting recording session")
-        let _ = sessionManager.startSession(activityMode: selectedActivityMode?.rawValue)
+        let _ = sessionManager.startSession(
+            activityMode: selectedActivityMode?.rawValue,
+            mode: .handsFree
+        )
         DispatchQueue.main.async { [weak self] in
             guard let self = self, !self.speechEngine.isRecording else { return }
             self.microphoneTapped()
@@ -679,6 +771,10 @@ extension ModernRecordingViewController {
     }
     
     func wakeWordManagerError(_ error: Error) {
+        guard Config.enableWakeWordDetection else {
+            print("ℹ️ Ignoring wake word manager error while wake word testing is disabled: \(error)")
+            return
+        }
         print("❌ Wake word manager error: \(error)")
         
         DispatchQueue.main.async { [weak self] in
