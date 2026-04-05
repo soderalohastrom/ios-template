@@ -3,7 +3,7 @@ use_frameworks!
 install! 'cocoapods', :disable_input_output_paths => true
 
 target 'SimpleIOSApp' do
-  pod 'Porcupine-iOS', '~> 3.0.0'
+  # pod 'Porcupine-iOS', '~> 3.0.4'  # Temporarily disabled — dSYM gap blocks App Store upload
 end
 
 # Fix duplicate resource file conflicts

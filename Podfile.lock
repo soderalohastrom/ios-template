@@ -1,20 +1,3 @@
-PODS:
-  - ios-voice-processor (1.2.0)
-  - Porcupine-iOS (3.0.4):
-    - ios-voice-processor (~> 1.2.0)
-
-DEPENDENCIES:
-  - Porcupine-iOS (~> 3.0.0)
-
-SPEC REPOS:
-  trunk:
-    - ios-voice-processor
-    - Porcupine-iOS
-
-SPEC CHECKSUMS:
-  ios-voice-processor: 6b5ca08962f39e434fe39dca0f483d923a3b1b97
-  Porcupine-iOS: da103a8848ce6b36acd4a5e42bb811d4532dd515
-
-PODFILE CHECKSUM: d5196af9ffbfc26b99dfcdf9148b930c9f1f558a
+PODFILE CHECKSUM: 901b4566e011cc02658d1495115d90dadbfe24f7
 
 COCOAPODS: 1.16.2
