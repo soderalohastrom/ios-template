@@ -3,8 +3,11 @@ import Foundation
 struct Config {
     // MARK: - Convex Configuration
     
-    /// Active Convex deployment URL for hui-hui-core session processing
+    /// Active Convex deployment URL for hui-hui-core session processing (thoughtsCore)
     static let convexDeploymentURL = "https://aware-lobster-780.convex.cloud"
+
+    /// Audio Convex deployment URL for huihui-audio clip storage (audioClips)
+    static let audioConvexDeploymentURL = "https://third-cardinal-394.convex.cloud"
     
     // MARK: - Picovoice Configuration
     

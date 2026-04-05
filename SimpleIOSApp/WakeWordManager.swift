@@ -22,12 +22,6 @@ class WakeWordManager: NSObject {
     // Audio session for background support
     private let audioSession = AVAudioSession.sharedInstance()
     
-    // MARK: - Initialization
-    override init() {
-        super.init()
-        setupAudioSession()
-    }
-    
     // MARK: - Audio Session Setup
     private func setupAudioSession() {
         do {
@@ -49,6 +43,8 @@ class WakeWordManager: NSObject {
         }
         
         do {
+            setupAudioSession()
+
             // Get path to Hui Hui keyword file
             guard let keywordPath = Bundle.main.path(forResource: "Hui-Hui_en_ios_v3_0_0", 
                                                     ofType: "ppn") else {
@@ -130,6 +126,7 @@ class WakeWordManager: NSObject {
         guard isListening, let manager = porcupineManager else { return }
         
         do {
+            setupAudioSession()
             try manager.start()
             print("▶️ Wake word detection resumed")
         } catch {

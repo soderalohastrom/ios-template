@@ -88,7 +88,7 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.axis = .vertical
         stack.spacing = 12
-        stack.distribution = .fillEqually
+        stack.distribution = .fill
         return stack
     }()
     
@@ -107,6 +107,10 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
     // MARK: - Mobile Context Collection
     private var mobileContextCollector = MobileContextCollector()
     private var speechConfidence: Float = 0.0
+
+    // Audio file recording (parallel to STT)
+    private var audioRecorder: AVAudioRecorder?
+    private var currentAudioFilename: String = ""
     
     // MARK: - Wake Word Integration
     private var wakeWordManager = WakeWordManager()
@@ -300,7 +304,7 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
             activityModesStackView.topAnchor.constraint(equalTo: transcriptContainer.bottomAnchor, constant: 20),
             activityModesStackView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
             activityModesStackView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
-            activityModesStackView.bottomAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -100)
+            activityModesStackView.bottomAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16)
         ])
     }
     
@@ -332,6 +336,8 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
             activityModeButtons.append(button)
             rowStack.addArrangedSubview(button)
         }
+
+        rowStack.heightAnchor.constraint(equalToConstant: 80).isActive = true
         
         return rowStack
     }
@@ -426,8 +432,23 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
     // MARK: - Actions
     @objc private func microphoneTapped() {
         if speechEngine.isRecording {
+            // Stop audio file recording first, capture result before STT stops
+            let audioResult = stopAudioFileRecording()
             pendingSessionClosureTrigger = "manual_stop"
             speechEngine.stopRecording()
+
+            // Persist AudioClip to SwiftData
+            if let result = audioResult {
+                if #available(iOS 17, *) {
+                    Task { @MainActor in
+                        AudioClipPersistenceManager.shared.saveClip(
+                            filename: result.filename,
+                            duration: result.duration,
+                            transcript: currentTranscriptionText.isEmpty ? nil : currentTranscriptionText
+                        )
+                    }
+                }
+            }
         } else {
             let _ = sessionManager.startSession(
                 activityMode: selectedActivityMode?.rawValue,
@@ -440,9 +461,50 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
             transcriptTextView.text = ""
             mobileContextCollector.startRecordingSession()
             speechEngine.startRecording()
+            startAudioFileRecording()
         }
     }
     
+    // MARK: - Audio File Recording (parallel to STT)
+
+    private func startAudioFileRecording() {
+        // Do NOT reconfigure AVAudioSession — defer to SpeechEngine's existing session
+        let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        currentAudioFilename = generateAudioFilename()
+        let audioURL = documentsPath.appendingPathComponent(currentAudioFilename)
+
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: 16000,
+            AVNumberOfChannelsKey: 1,
+            AVEncoderBitRateKey: 64000
+        ]
+
+        do {
+            audioRecorder = try AVAudioRecorder(url: audioURL, settings: settings)
+            audioRecorder?.record()
+            print("🎙 Audio file recording started: \(currentAudioFilename)")
+        } catch {
+            print("❌ AudioRecorder error: \(error)")
+        }
+    }
+
+    private func stopAudioFileRecording() -> (filename: String, duration: TimeInterval)? {
+        guard let recorder = audioRecorder, recorder.isRecording else { return nil }
+        let duration = recorder.currentTime
+        recorder.stop()
+        audioRecorder = nil
+        print("🎙 Audio file recording stopped: \(currentAudioFilename) (\(String(format: "%.1f", duration))s)")
+        return (currentAudioFilename, duration)
+    }
+
+    private func generateAudioFilename() -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+        let timestamp = formatter.string(from: Date())
+        return "\(timestamp)_ios_app.m4a"
+    }
+
     @objc private func menuTapped() {
         // Handle menu tap
         print("Menu tapped")
@@ -743,6 +805,11 @@ extension ModernRecordingViewController: SpeechEngineDelegate {
 
     func speechEngine(_ engine: any SpeechEngine, didEncounterError error: Error) {
         print("Speech engine error (\(engine.engineName)): \(error)")
+        DispatchQueue.main.async {
+            self.updateRecordingUI(recording: false)
+            self.transcriptContainer.isHidden = false
+            self.transcriptTextView.text = error.localizedDescription
+        }
     }
 }
 

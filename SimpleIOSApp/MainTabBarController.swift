@@ -47,12 +47,24 @@ class MainTabBarController: UITabBarController {
             image: UIImage(systemName: "list.bullet"),
             selectedImage: UIImage(systemName: "list.bullet")
         )
-        
-        viewControllers = [
+
+        var tabs = [
             UINavigationController(rootViewController: timelineVC),
             UINavigationController(rootViewController: searchVC),
-            UINavigationController(rootViewController: todosVC)
+            UINavigationController(rootViewController: todosVC),
         ]
+
+        if #available(iOS 17, *) {
+            let clipsVC = AudioClipListViewController()
+            clipsVC.tabBarItem = UITabBarItem(
+                title: "Clips",
+                image: UIImage(systemName: "waveform"),
+                selectedImage: UIImage(systemName: "waveform.circle.fill")
+            )
+            tabs.append(UINavigationController(rootViewController: clipsVC))
+        }
+
+        viewControllers = tabs
     }
 }
 

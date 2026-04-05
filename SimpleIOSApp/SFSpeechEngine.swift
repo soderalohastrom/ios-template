@@ -46,8 +46,7 @@ class SFSpeechEngine: NSObject, SpeechEngine, SFSpeechRecognizerDelegate {
         guard !isRecording else { return }
 
         // Cancel any in-flight task
-        recognitionTask?.cancel()
-        recognitionTask = nil
+        resetRecordingPipeline()
 
         do {
             let audioSession = AVAudioSession.sharedInstance()
@@ -97,7 +96,11 @@ class SFSpeechEngine: NSObject, SpeechEngine, SFSpeechRecognizerDelegate {
 
         // Install audio tap
         let inputNode = audioEngine.inputNode
-        let recordingFormat = inputNode.outputFormat(forBus: 0)
+        guard let recordingFormat = validatedRecordingFormat(for: inputNode) else {
+            resetRecordingPipeline()
+            delegate?.speechEngine(self, didEncounterError: SpeechEngineError.noUsableAudioInput)
+            return
+        }
 
         inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak self] buffer, _ in
             guard let self = self else { return }
@@ -121,6 +124,7 @@ class SFSpeechEngine: NSObject, SpeechEngine, SFSpeechRecognizerDelegate {
             isRecording = true
             delegate?.speechEngine(self, didChangeRecordingState: true)
         } catch {
+            resetRecordingPipeline()
             delegate?.speechEngine(self, didEncounterError: error)
         }
     }
@@ -144,6 +148,45 @@ class SFSpeechEngine: NSObject, SpeechEngine, SFSpeechRecognizerDelegate {
     func speechRecognizer(_ speechRecognizer: SFSpeechRecognizer, availabilityDidChange available: Bool) {
         if !available && isRecording {
             stopRecording()
+        }
+    }
+
+    private func validatedRecordingFormat(for inputNode: AVAudioInputNode) -> AVAudioFormat? {
+        let candidateFormats = [
+            inputNode.inputFormat(forBus: 0),
+            inputNode.outputFormat(forBus: 0)
+        ]
+
+        return candidateFormats.first(where: Self.isUsableRecordingFormat)
+    }
+
+    private static func isUsableRecordingFormat(_ format: AVAudioFormat) -> Bool {
+        format.sampleRate > 0 &&
+        format.channelCount > 0 &&
+        format.streamDescription.pointee.mSampleRate > 0 &&
+        format.streamDescription.pointee.mChannelsPerFrame > 0
+    }
+
+    private func resetRecordingPipeline() {
+        if audioEngine.isRunning {
+            audioEngine.stop()
+        }
+        audioEngine.inputNode.removeTap(onBus: 0)
+        recognitionRequest?.endAudio()
+        recognitionRequest = nil
+        recognitionTask?.cancel()
+        recognitionTask = nil
+        isRecording = false
+    }
+}
+
+enum SpeechEngineError: LocalizedError {
+    case noUsableAudioInput
+
+    var errorDescription: String? {
+        switch self {
+        case .noUsableAudioInput:
+            return "No usable microphone input is available. On Simulator, connect an input device or test on a physical iPhone."
         }
     }
 }
