@@ -491,12 +491,18 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
     }
 
     private func stopAudioFileRecording() -> (filename: String, duration: TimeInterval)? {
-        guard let recorder = audioRecorder, recorder.isRecording else { return nil }
-        let duration = recorder.currentTime
-        recorder.stop()
+        guard !currentAudioFilename.isEmpty else { return nil }
+        let duration = audioRecorder?.currentTime ?? 0
+        if audioRecorder?.isRecording == true {
+            audioRecorder?.stop()
+            print("🎙 Audio file recording stopped: \(currentAudioFilename) (\(String(format: "%.1f", duration))s)")
+        } else {
+            print("🎙 Audio recorder was not active (codec issue on simulator?), saving clip metadata anyway")
+        }
         audioRecorder = nil
-        print("🎙 Audio file recording stopped: \(currentAudioFilename) (\(String(format: "%.1f", duration))s)")
-        return (currentAudioFilename, duration)
+        let filename = currentAudioFilename
+        currentAudioFilename = ""
+        return (filename, duration)
     }
 
     private func generateAudioFilename() -> String {
