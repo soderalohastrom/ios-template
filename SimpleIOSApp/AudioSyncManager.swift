@@ -17,17 +17,17 @@ final class AudioSyncManager {
 
     func syncPendingClips() async {
         let pending = AudioClipPersistenceManager.shared.getUnsyncedClips()
+        print("📤 AudioSync: \(pending.count) pending clip(s), target: \(Config.audioConvexDeploymentURL)")
         guard !pending.isEmpty else { return }
 
-        print("📤 Syncing \(pending.count) pending audio clip(s) to Convex...")
-
         for clip in pending {
+            print("📤 Uploading: \(clip.audioFilename) | fingerprint: \(clip.syncFingerprint.prefix(8))...")
             do {
                 try await uploadClipToConvex(clip)
                 AudioClipPersistenceManager.shared.markSynced(clip)
                 print("✅ Synced: \(clip.audioFilename)")
             } catch {
-                print("❌ Sync failed for \(clip.audioFilename): \(error)")
+                print("❌ Sync failed for \(clip.audioFilename): \(error.localizedDescription)")
             }
         }
     }
@@ -37,6 +37,7 @@ final class AudioSyncManager {
         let mutationURL = URL(string: "\(deploymentURL)/api/mutation")!
 
         // ── Step 1: Get short-lived upload URL from Convex ──────────────────────
+        print("   Step 1: generateUploadUrl → \(mutationURL)")
         let uploadUrlPayload = ConvexMutationPayload(
             path: "audioClips:generateUploadUrl",
             args: EmptyArgs(),
@@ -50,13 +51,17 @@ final class AudioSyncManager {
 
         let (urlData, urlResponse) = try await session.data(for: urlRequest)
         guard let httpResp = urlResponse as? HTTPURLResponse, httpResp.statusCode == 200 else {
-            throw AudioSyncError.uploadFailed("Failed to get upload URL")
+            let code = (urlResponse as? HTTPURLResponse)?.statusCode ?? -1
+            let body = String(data: urlData, encoding: .utf8) ?? "n/a"
+            throw AudioSyncError.uploadFailed("Step 1 failed: HTTP \(code) — \(body)")
         }
 
         let uploadUrlEnvelope = try JSONDecoder().decode(ConvexMutationSuccessGeneric<String>.self, from: urlData)
         let uploadURL = uploadUrlEnvelope.value
+        print("   Step 1 ✅ got upload URL")
 
         // ── Step 2: POST audio file directly to upload URL ─────────────────────
+        print("   Step 2: POST audio file to signed URL")
         let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let fileURL = documentsPath.appendingPathComponent(clip.audioFilename)
 
@@ -65,6 +70,7 @@ final class AudioSyncManager {
         }
 
         let fileData = try Data(contentsOf: fileURL)
+        print("   Step 2: file size = \(fileData.count) bytes")
 
         var uploadRequest = URLRequest(url: URL(string: uploadURL)!)
         uploadRequest.httpMethod = "POST"
@@ -74,12 +80,16 @@ final class AudioSyncManager {
 
         let (storageData, storageResponse) = try await session.data(for: uploadRequest)
         guard let storageHttpResp = storageResponse as? HTTPURLResponse, storageHttpResp.statusCode == 200 else {
-            throw AudioSyncError.uploadFailed("File POST to Convex upload URL failed")
+            let code = (storageResponse as? HTTPURLResponse)?.statusCode ?? -1
+            let body = String(data: storageData, encoding: .utf8) ?? "n/a"
+            throw AudioSyncError.uploadFailed("Step 2 failed: HTTP \(code) — \(body)")
         }
 
         let storageResp = try JSONDecoder().decode(ConvexStorageResponse.self, from: storageData)
+        print("   Step 2 ✅ storageId = \(storageResp.storageId)")
 
         // ── Step 3: Save storageId to audioClips table via Convex mutation ─────
+        print("   Step 3: addClip mutation with storageId")
         let addClipPayload = ConvexMutationPayload(
             path: "audioClips:addClip",
             args: AudioClipMutationArgs(
@@ -100,10 +110,13 @@ final class AudioSyncManager {
         saveRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         saveRequest.httpBody = try JSONEncoder().encode(addClipPayload)
 
-        let (_, saveResponse) = try await session.data(for: saveRequest)
+        let (saveData, saveResponse) = try await session.data(for: saveRequest)
         guard let saveHttpResp = saveResponse as? HTTPURLResponse, saveHttpResp.statusCode == 200 else {
-            throw AudioSyncError.uploadFailed("Failed to save audioClip record")
+            let code = (saveResponse as? HTTPURLResponse)?.statusCode ?? -1
+            let body = String(data: saveData, encoding: .utf8) ?? "n/a"
+            throw AudioSyncError.uploadFailed("Step 3 failed: HTTP \(code) — \(body)")
         }
+        print("   Step 3 ✅ audioClip record saved to Convex")
     }
 }
 

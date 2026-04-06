@@ -437,7 +437,7 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
             pendingSessionClosureTrigger = "manual_stop"
             speechEngine.stopRecording()
 
-            // Persist AudioClip to SwiftData
+            // Persist AudioClip to SwiftData, then sync immediately
             if let result = audioResult {
                 if #available(iOS 17, *) {
                     Task { @MainActor in
@@ -446,6 +446,7 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
                             duration: result.duration,
                             transcript: currentTranscriptionText.isEmpty ? nil : currentTranscriptionText
                         )
+                        await AudioSyncManager.shared.syncPendingClips()
                     }
                 }
             }
