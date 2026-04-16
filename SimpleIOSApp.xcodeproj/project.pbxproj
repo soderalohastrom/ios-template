@@ -31,6 +31,12 @@
 		E52F6BD36AADC20EDBB0D5E3 /* ConvexManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F54E4830351349C40626CCC5 /* ConvexManager.swift */; };
 		LUE6KFNR11OPFQJL5GXQFVRC /* AudioClip.swift in Sources */ = {isa = PBXBuildFile; fileRef = KDPXJGE23W526QGCKGO3KX4B /* AudioClip.swift */; };
 		V3253175BY4ZU1JNO1Q9SB6M /* ConvexTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65G0G9B5EX6D4TWYPHPRVE4O /* ConvexTypes.swift */; };
+		D511000000641D00002CB258 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = D511000100641D00002CB258 /* Theme.swift */; };
+		D512000000641D00002CB258 /* ThemeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = D512000100641D00002CB258 /* ThemeManager.swift */; };
+		D513000000641D00002CB258 /* DebugThemePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = D513000100641D00002CB258 /* DebugThemePicker.swift */; };
+		D521000000641D00002CB258 /* KaiTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = D521000100641D00002CB258 /* KaiTheme.swift */; };
+		D522000000641D00002CB258 /* AinaTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = D522000100641D00002CB258 /* AinaTheme.swift */; };
+		D523000000641D00002CB258 /* LehuaTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = D523000100641D00002CB258 /* LehuaTheme.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -121,6 +127,12 @@
 		KDPXJGE23W526QGCKGO3KX4B /* AudioClip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioClip.swift; sourceTree = "<group>"; };
 		OO8BDFXF5XZWD4FJXYL18X73 /* AudioSyncManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSyncManager.swift; sourceTree = "<group>"; };
 		VRT0OUXA1A5IIQH86Z3KUZAE /* AudioClipPersistenceManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioClipPersistenceManager.swift; sourceTree = "<group>"; };
+		D511000100641D00002CB258 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		D512000100641D00002CB258 /* ThemeManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeManager.swift; sourceTree = "<group>"; };
+		D513000100641D00002CB258 /* DebugThemePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugThemePicker.swift; sourceTree = "<group>"; };
+		D521000100641D00002CB258 /* KaiTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KaiTheme.swift; sourceTree = "<group>"; };
+		D522000100641D00002CB258 /* AinaTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AinaTheme.swift; sourceTree = "<group>"; };
+		D523000100641D00002CB258 /* LehuaTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LehuaTheme.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -415,8 +427,30 @@
 				C9D157ED4BD7AD2FF82DCEB3 /* SceneDelegate.swift */,
 				4FB2A2D0B02F18D3229B4D9D /* ViewController.swift */,
 				2B27F8762F750C590066CFB1 /* AppGroupManager.swift */,
+				D501000000641D00002CB258 /* DesignSystem */,
 			);
 			path = SimpleIOSApp;
+			sourceTree = "<group>";
+		};
+		D501000000641D00002CB258 /* DesignSystem */ = {
+			isa = PBXGroup;
+			children = (
+				D511000100641D00002CB258 /* Theme.swift */,
+				D512000100641D00002CB258 /* ThemeManager.swift */,
+				D513000100641D00002CB258 /* DebugThemePicker.swift */,
+				D502000000641D00002CB258 /* Themes */,
+			);
+			path = DesignSystem;
+			sourceTree = "<group>";
+		};
+		D502000000641D00002CB258 /* Themes */ = {
+			isa = PBXGroup;
+			children = (
+				D521000100641D00002CB258 /* KaiTheme.swift */,
+				D522000100641D00002CB258 /* AinaTheme.swift */,
+				D523000100641D00002CB258 /* LehuaTheme.swift */,
+			);
+			path = Themes;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -543,6 +577,12 @@
 				AA4444442E641D00002CB258 /* SpeechEngineProtocol.swift in Sources */,
 				AA5555552E641D00002CB258 /* SFSpeechEngine.swift in Sources */,
 				AA6666662E641D00002CB258 /* SpeechAnalyzerEngine.swift in Sources */,
+				D511000000641D00002CB258 /* Theme.swift in Sources */,
+				D512000000641D00002CB258 /* ThemeManager.swift in Sources */,
+				D513000000641D00002CB258 /* DebugThemePicker.swift in Sources */,
+				D521000000641D00002CB258 /* KaiTheme.swift in Sources */,
+				D522000000641D00002CB258 /* AinaTheme.swift in Sources */,
+				D523000000641D00002CB258 /* LehuaTheme.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -66,6 +66,22 @@ class MainTabBarController: UITabBarController {
 
         viewControllers = tabs
     }
+
+#if DEBUG
+    override var canBecomeFirstResponder: Bool { true }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        becomeFirstResponder()
+    }
+
+    override func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
+        super.motionEnded(motion, with: event)
+        guard motion == .motionShake else { return }
+        let presenter = presentedViewController ?? self
+        DebugThemePicker.present(from: presenter)
+    }
+#endif
 }
 
 // Placeholder ViewControllers
