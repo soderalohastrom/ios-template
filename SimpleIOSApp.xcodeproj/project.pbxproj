@@ -15,37 +15,6 @@
 		2BE1271D2E5AE9F50076AE32 /* ModernRecordingViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BE1271B2E5AE9F50076AE32 /* ModernRecordingViewController.swift */; };
 		2BE1271F2E5AF9660076AE32 /* MobileContextCollector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BE1271E2E5AF9660076AE32 /* MobileContextCollector.swift */; };
 		2BE8B1082E641C54002CB258 /* Hui-Hui_en_ios_v3_0_0.ppn in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B1072E641C54002CB258 /* Hui-Hui_en_ios_v3_0_0.ppn */; };
-		2BE8B1592E641C92002CB258 /* Pods-SimpleIOSApp-frameworks-Debug-input-files.xcfilelist in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B13E2E641C92002CB258 /* Pods-SimpleIOSApp-frameworks-Debug-input-files.xcfilelist */; };
-		2BE8B15A2E641C92002CB258 /* Porcupine-iOS-xcframeworks-output-files.xcfilelist in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B14E2E641C92002CB258 /* Porcupine-iOS-xcframeworks-output-files.xcfilelist */; };
-		2BE8B15B2E641C92002CB258 /* ok google_ios.ppn in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B1272E641C92002CB258 /* ok google_ios.ppn */; };
-		2BE8B15C2E641C92002CB258 /* americano_ios.ppn in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B11E2E641C92002CB258 /* americano_ios.ppn */; };
-		2BE8B15E2E641C92002CB258 /* Manifest.lock in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B1542E641C92002CB258 /* Manifest.lock */; };
-		2BE8B15F2E641C92002CB258 /* terminator_ios.ppn in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B12A2E641C92002CB258 /* terminator_ios.ppn */; };
-		2BE8B1602E641C92002CB258 /* hey siri_ios.ppn in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B1252E641C92002CB258 /* hey siri_ios.ppn */; };
-		2BE8B1612E641C92002CB258 /* Pods-SimpleIOSApp-frameworks-Release-input-files.xcfilelist in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B1402E641C92002CB258 /* Pods-SimpleIOSApp-frameworks-Release-input-files.xcfilelist */; };
-		2BE8B1622E641C92002CB258 /* porcupine_ios.ppn in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B1292E641C92002CB258 /* porcupine_ios.ppn */; };
-		2BE8B1642E641C92002CB258 /* Porcupine-iOS-xcframeworks.sh in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B14C2E641C92002CB258 /* Porcupine-iOS-xcframeworks.sh */; };
-		2BE8B1652E641C92002CB258 /* Pods-SimpleIOSApp-frameworks-Debug-output-files.xcfilelist in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B13F2E641C92002CB258 /* Pods-SimpleIOSApp-frameworks-Debug-output-files.xcfilelist */; };
-		2BE8B1672E641C92002CB258 /* computer_ios.ppn in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B1212E641C92002CB258 /* computer_ios.ppn */; };
-		2BE8B1682E641C92002CB258 /* picovoice_ios.ppn in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B1282E641C92002CB258 /* picovoice_ios.ppn */; };
-		2BE8B1692E641C92002CB258 /* Pods-SimpleIOSApp-acknowledgements.plist in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B13B2E641C92002CB258 /* Pods-SimpleIOSApp-acknowledgements.plist */; };
-		2BE8B16A2E641C92002CB258 /* Porcupine-iOS-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B1492E641C92002CB258 /* Porcupine-iOS-Info.plist */; };
-		2BE8B16B2E641C92002CB258 /* hey google_ios.ppn in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B1242E641C92002CB258 /* hey google_ios.ppn */; };
-		2BE8B16C2E641C92002CB258 /* Porcupine-iOS-xcframeworks-input-files.xcfilelist in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B14D2E641C92002CB258 /* Porcupine-iOS-xcframeworks-input-files.xcfilelist */; };
-		2BE8B16D2E641C92002CB258 /* Pods-SimpleIOSApp-frameworks-Release-output-files.xcfilelist in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B1412E641C92002CB258 /* Pods-SimpleIOSApp-frameworks-Release-output-files.xcfilelist */; };
-		2BE8B16E2E641C92002CB258 /* porcupine_params.pv in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B1182E641C92002CB258 /* porcupine_params.pv */; };
-		2BE8B16F2E641C92002CB258 /* Pods-SimpleIOSApp-frameworks.sh in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B13D2E641C92002CB258 /* Pods-SimpleIOSApp-frameworks.sh */; };
-		2BE8B1702E641C92002CB258 /* alexa_ios.ppn in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B11D2E641C92002CB258 /* alexa_ios.ppn */; };
-		2BE8B1712E641C92002CB258 /* Pods-SimpleIOSApp-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B1422E641C92002CB258 /* Pods-SimpleIOSApp-Info.plist */; };
-		2BE8B1722E641C92002CB258 /* ios-voice-processor-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B1332E641C92002CB258 /* ios-voice-processor-Info.plist */; };
-		2BE8B1732E641C92002CB258 /* jarvis_ios.ppn in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B1262E641C92002CB258 /* jarvis_ios.ppn */; };
-		2BE8B1742E641C92002CB258 /* blueberry_ios.ppn in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B11F2E641C92002CB258 /* blueberry_ios.ppn */; };
-		2BE8B1772E641C92002CB258 /* bumblebee_ios.ppn in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B1202E641C92002CB258 /* bumblebee_ios.ppn */; };
-		2BE8B17C2E641C92002CB258 /* ResourceBundle-PorcupineResources-Porcupine-iOS-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B1512E641C92002CB258 /* ResourceBundle-PorcupineResources-Porcupine-iOS-Info.plist */; };
-		2BE8B17D2E641C92002CB258 /* grasshopper_ios.ppn in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B1232E641C92002CB258 /* grasshopper_ios.ppn */; };
-		2BE8B17F2E641C92002CB258 /* grapefruit_ios.ppn in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B1222E641C92002CB258 /* grapefruit_ios.ppn */; };
-		2BE8B1802E641C92002CB258 /* Pods-SimpleIOSApp-acknowledgements.markdown in Resources */ = {isa = PBXBuildFile; fileRef = 2BE8B13A2E641C92002CB258 /* Pods-SimpleIOSApp-acknowledgements.markdown */; };
-		2BE8B1812E641C92002CB258 /* PvPorcupine.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2BE8B11A2E641C92002CB258 /* PvPorcupine.xcframework */; };
 		53134C71528C84E36D08634D /* Config.swift in Sources */ = {isa = PBXBuildFile; fileRef = E99B275B9191C335B42452BF /* Config.swift */; };
 		775FF784657E41C15F1A23FB /* Pods_SimpleIOSApp.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AD3FD32300E1E601934516A2 /* Pods_SimpleIOSApp.framework */; };
 		78AT4P301ZWC1X4DXTOWAFO7 /* AudioClipPersistenceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = VRT0OUXA1A5IIQH86Z3KUZAE /* AudioClipPersistenceManager.swift */; };
@@ -654,14 +623,15 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 6;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = SimpleIOSApp/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 3.0.0;
+				MARKETING_VERSION = 6;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.paumaluinnovations.huihui-manao";
 				PRODUCT_NAME = "Huihui Manaʻo";
 				SDKROOT = iphoneos;
@@ -676,14 +646,15 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 6;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = SimpleIOSApp/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 3.0.0;
+				MARKETING_VERSION = 6;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.paumaluinnovations.huihui-manao";
 				PRODUCT_NAME = "Huihui Manaʻo";
 				SDKROOT = iphoneos;
