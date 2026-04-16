@@ -469,7 +469,6 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
     // MARK: - Audio File Recording (parallel to STT)
 
     private func startAudioFileRecording() {
-        // Do NOT reconfigure AVAudioSession — defer to SpeechEngine's existing session
         let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         currentAudioFilename = generateAudioFilename()
         let audioURL = documentsPath.appendingPathComponent(currentAudioFilename)
@@ -482,24 +481,57 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
         ]
 
         do {
+            let audioSession = AVAudioSession.sharedInstance()
+            
+            // If session is already active (speech engine has it), don't re-activate — just configure.
+            // If session is not active, activate it.
+            if !audioSession.isOtherAudioPlaying {
+                try audioSession.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth, .mixWithOthers])
+                try audioSession.setActive(true)
+            }
+            
             audioRecorder = try AVAudioRecorder(url: audioURL, settings: settings)
+            
+            guard audioRecorder?.prepareToRecord() == true else {
+                print("❌ AudioRecorder: prepareToRecord() failed")
+                audioRecorder = nil
+                return
+            }
+            
             audioRecorder?.record()
             print("🎙 Audio file recording started: \(currentAudioFilename)")
         } catch {
-            print("❌ AudioRecorder error: \(error)")
+            print("❌ AudioRecorder setup error: \(error)")
+            audioRecorder = nil
         }
     }
 
     private func stopAudioFileRecording() -> (filename: String, duration: TimeInterval)? {
         guard !currentAudioFilename.isEmpty else { return nil }
-        let duration = audioRecorder?.currentTime ?? 0
-        if audioRecorder?.isRecording == true {
-            audioRecorder?.stop()
-            print("🎙 Audio file recording stopped: \(currentAudioFilename) (\(String(format: "%.1f", duration))s)")
-        } else {
-            print("🎙 Audio recorder was not active (codec issue on simulator?), saving clip metadata anyway")
+        
+        guard let recorder = audioRecorder, recorder.isRecording else {
+            print("🎙 Audio recorder was not active — saving clip metadata anyway")
+            let filename = currentAudioFilename
+            currentAudioFilename = ""
+            audioRecorder = nil
+            return (filename, 0)
         }
+        
+        let duration = recorder.currentTime
+        recorder.stop()
         audioRecorder = nil
+        
+        // Only deactivate if no other audio is playing (speech engine may still hold the session)
+        do {
+            let audioSession = AVAudioSession.sharedInstance()
+            if !audioSession.isOtherAudioPlaying {
+                try audioSession.setActive(false, options: .notifyOthersOnDeactivation)
+            }
+        } catch {
+            print("⚠️ AVAudioSession deactivation error: \(error)")
+        }
+        
+        print("🎙 Audio file recording stopped: \(currentAudioFilename) (\(String(format: "%.1f", duration))s)")
         let filename = currentAudioFilename
         currentAudioFilename = ""
         return (filename, duration)

@@ -7,7 +7,7 @@ struct Config {
     static let convexDeploymentURL = "https://aware-lobster-780.convex.cloud"
 
     /// Audio Convex deployment URL for huihui-audio clip storage (audioClips)
-    static let audioConvexDeploymentURL = "https://third-cardinal-394.convex.cloud"
+    static let audioConvexDeploymentURL = "https://limitless-otter-155.convex.cloud"
     
     // MARK: - Picovoice Configuration
     
