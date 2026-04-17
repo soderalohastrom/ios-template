@@ -182,6 +182,25 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
         }
         setupSpeechEngine()
         setupNavigationBar()
+        applyTheme()
+        NotificationCenter.default.addObserver(self, selector: #selector(themeDidChange), name: ThemeManager.themeDidChange, object: nil)
+    }
+
+    @objc private func themeDidChange() { applyTheme() }
+
+    private func applyTheme() {
+        let t = ThemeManager.shared.current
+        view.backgroundColor = t.background
+        menuButton.tintColor = t.label
+        profileButton.tintColor = t.labelSecondary
+        microphoneContainer.backgroundColor = isRecording ? t.primary.withAlphaComponent(0.2) : t.surface
+        if !isRecording {
+            microphoneButton.tintColor = t.labelSecondary
+        }
+        listeningPill.backgroundColor = t.primary
+        transcriptContainer.backgroundColor = t.surface
+        transcriptTextView.textColor = t.label
+        updateActivityModeSelection()
     }
     
     override func viewWillAppear(_ animated: Bool) {
@@ -416,14 +435,14 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
                     (labelStack.arrangedSubviews[1] as? UILabel)?.textColor = mode.activeColor
                 }
             } else {
-                button.backgroundColor = UIColor.systemGray6
+                let t = ThemeManager.shared.current
+                button.backgroundColor = t.surface
                 button.layer.borderColor = UIColor.clear.cgColor
                 button.layer.borderWidth = 0
-                
-                // Update text colors to be dimmed
+
                 if let labelStack = button.subviews.first as? UIStackView {
-                    (labelStack.arrangedSubviews[0] as? UILabel)?.textColor = .secondaryLabel
-                    (labelStack.arrangedSubviews[1] as? UILabel)?.textColor = .tertiaryLabel
+                    (labelStack.arrangedSubviews[0] as? UILabel)?.textColor = t.labelSecondary
+                    (labelStack.arrangedSubviews[1] as? UILabel)?.textColor = t.labelSecondary.withAlphaComponent(0.6)
                 }
             }
         }
@@ -592,44 +611,48 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
     }
     
     private func updateRecordingUI(recording: Bool) {
+        let t = ThemeManager.shared.current
         if recording {
             listeningPill.isHidden = false
-            microphoneButton.tintColor = UIColor(red: 0.5, green: 0.8, blue: 0.6, alpha: 1.0)
+            microphoneButton.tintColor = t.primary
             startPulseAnimation()
         } else {
             listeningPill.isHidden = true
-            microphoneButton.tintColor = .systemGray
+            microphoneButton.tintColor = t.labelSecondary
             stopPulseAnimation()
         }
     }
     
     private func startPulseAnimation() {
+        let t = ThemeManager.shared.current
         pulseAnimator = UIViewPropertyAnimator(duration: 1.0, curve: .easeInOut) { [weak self] in
             self?.microphoneContainer.transform = CGAffineTransform(scaleX: 1.1, y: 1.1)
-            self?.microphoneContainer.backgroundColor = UIColor(red: 0.5, green: 0.8, blue: 0.6, alpha: 0.2)
+            self?.microphoneContainer.backgroundColor = t.primary.withAlphaComponent(0.2)
         }
-        
+
         pulseAnimator?.addCompletion { [weak self] _ in
+            let t = ThemeManager.shared.current
             UIViewPropertyAnimator(duration: 1.0, curve: .easeInOut) {
                 self?.microphoneContainer.transform = .identity
-                self?.microphoneContainer.backgroundColor = UIColor.systemGray6
+                self?.microphoneContainer.backgroundColor = t.surface
             }.startAnimation()
-            
+
             if self?.isRecording == true {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                     self?.startPulseAnimation()
                 }
             }
         }
-        
+
         pulseAnimator?.startAnimation()
     }
-    
+
     private func stopPulseAnimation() {
+        let t = ThemeManager.shared.current
         pulseAnimator?.stopAnimation(true)
         UIView.animate(withDuration: 0.3) { [weak self] in
             self?.microphoneContainer.transform = .identity
-            self?.microphoneContainer.backgroundColor = UIColor.systemGray6
+            self?.microphoneContainer.backgroundColor = t.surface
         }
     }
     

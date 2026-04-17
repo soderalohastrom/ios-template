@@ -6,21 +6,38 @@ class MainTabBarController: UITabBarController {
         super.viewDidLoad()
         setupTabBar()
         setupViewControllers()
+        applyTheme()
+        NotificationCenter.default.addObserver(self, selector: #selector(themeDidChange), name: ThemeManager.themeDidChange, object: nil)
     }
-    
+
+    @objc private func themeDidChange() { applyTheme() }
+
+    private func applyTheme() {
+        let t = ThemeManager.shared.current
+        tabBar.backgroundColor = t.background
+        tabBar.tintColor = t.primary
+        tabBar.unselectedItemTintColor = t.labelSecondary
+        tabBar.layer.borderColor = t.separator.cgColor
+        tabBar.layer.shadowColor = t.label.cgColor
+
+        for vc in viewControllers ?? [] {
+            if let nav = vc as? UINavigationController {
+                let appearance = UINavigationBarAppearance()
+                appearance.configureWithOpaqueBackground()
+                appearance.backgroundColor = t.background
+                appearance.titleTextAttributes = [.foregroundColor: t.label]
+                appearance.largeTitleTextAttributes = [.foregroundColor: t.label]
+                nav.navigationBar.standardAppearance = appearance
+                nav.navigationBar.scrollEdgeAppearance = appearance
+                nav.navigationBar.tintColor = t.primary
+            }
+        }
+    }
+
     private func setupTabBar() {
-        tabBar.backgroundColor = .systemBackground
-        tabBar.tintColor = .label
-        tabBar.unselectedItemTintColor = .secondaryLabel
         tabBar.layer.borderWidth = 0.5
-        tabBar.layer.borderColor = UIColor.separator.cgColor
-        
-        // Remove the default shadow
         tabBar.shadowImage = UIImage()
         tabBar.backgroundImage = UIImage()
-        
-        // Add custom shadow
-        tabBar.layer.shadowColor = UIColor.black.cgColor
         tabBar.layer.shadowOpacity = 0.05
         tabBar.layer.shadowOffset = CGSize(width: 0, height: -1)
         tabBar.layer.shadowRadius = 4
@@ -86,41 +103,57 @@ class MainTabBarController: UITabBarController {
 
 // Placeholder ViewControllers
 class SearchViewController: UIViewController {
+    private let titleLabel = UILabel()
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
         title = "Search"
-        
-        let label = UILabel()
-        label.text = "Search"
-        label.font = .systemFont(ofSize: 24, weight: .bold)
-        label.textAlignment = .center
-        label.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(label)
-        
+        titleLabel.text = "Search"
+        titleLabel.textAlignment = .center
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(titleLabel)
         NSLayoutConstraint.activate([
-            label.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            label.centerYAnchor.constraint(equalTo: view.centerYAnchor)
+            titleLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            titleLabel.centerYAnchor.constraint(equalTo: view.centerYAnchor)
         ])
+        applyTheme()
+        NotificationCenter.default.addObserver(self, selector: #selector(themeDidChange), name: ThemeManager.themeDidChange, object: nil)
+    }
+
+    @objc private func themeDidChange() { applyTheme() }
+
+    private func applyTheme() {
+        let t = ThemeManager.shared.current
+        view.backgroundColor = t.background
+        titleLabel.font = t.titleFont
+        titleLabel.textColor = t.label
     }
 }
 
 class ToDosViewController: UIViewController {
+    private let titleLabel = UILabel()
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
         title = "ToDos"
-        
-        let label = UILabel()
-        label.text = "ToDos"
-        label.font = .systemFont(ofSize: 24, weight: .bold)
-        label.textAlignment = .center
-        label.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(label)
-        
+        titleLabel.text = "ToDos"
+        titleLabel.textAlignment = .center
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(titleLabel)
         NSLayoutConstraint.activate([
-            label.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            label.centerYAnchor.constraint(equalTo: view.centerYAnchor)
+            titleLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            titleLabel.centerYAnchor.constraint(equalTo: view.centerYAnchor)
         ])
+        applyTheme()
+        NotificationCenter.default.addObserver(self, selector: #selector(themeDidChange), name: ThemeManager.themeDidChange, object: nil)
+    }
+
+    @objc private func themeDidChange() { applyTheme() }
+
+    private func applyTheme() {
+        let t = ThemeManager.shared.current
+        view.backgroundColor = t.background
+        titleLabel.font = t.titleFont
+        titleLabel.textColor = t.label
     }
 }
