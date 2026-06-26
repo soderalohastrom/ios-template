@@ -1,0 +1,6 @@
+framework module Pods_HuiHuiManao {
+  umbrella header "Pods-HuiHuiManao-umbrella.h"
+
+  export *
+  module * { export * }
+}

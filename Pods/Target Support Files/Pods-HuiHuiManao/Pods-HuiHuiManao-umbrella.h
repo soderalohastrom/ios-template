@@ -11,6 +11,6 @@
 #endif
 
 
-FOUNDATION_EXPORT double Pods_SimpleIOSAppVersionNumber;
-FOUNDATION_EXPORT const unsigned char Pods_SimpleIOSAppVersionString[];
+FOUNDATION_EXPORT double Pods_HuiHuiManaoVersionNumber;
+FOUNDATION_EXPORT const unsigned char Pods_HuiHuiManaoVersionString[];
 

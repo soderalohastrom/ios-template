@@ -2,7 +2,7 @@ platform :ios, '13.0'
 use_frameworks!
 install! 'cocoapods', :disable_input_output_paths => true
 
-target 'SimpleIOSApp' do
+target 'HuiHuiManao' do
   # pod 'Porcupine-iOS', '~> 3.0.4'  # Temporarily disabled — dSYM gap blocks App Store upload
 end
 
@@ -27,7 +27,7 @@ post_install do |installer|
   # Make [CP] Embed Pods Frameworks rsync resilient on protected filesystems.
   pods_root = installer.sandbox.root
   script_candidates = Dir.glob(
-    File.join(pods_root, '{Target Support Files,Targets Support Files}', '{Pods-SimpleIOSApp,Porcupine-iOS}', '*frameworks*.sh')
+    File.join(pods_root, '{Target Support Files,Targets Support Files}', '{Pods-HuiHuiManao,Porcupine-iOS}', '*frameworks*.sh')
   )
   script_candidates += Dir.glob(
     File.join(pods_root, 'Pods', 'Porcupine-iOS', 'Support Files', '*frameworks*.sh')
@@ -59,7 +59,7 @@ post_install do |installer|
       script_phase = user_target.shell_script_build_phases.find { |phase| phase.name == '[CP] Embed Pods Frameworks' }
       next unless script_phase
 
-      script_phase.shell_script = "\"${PODS_ROOT}/Target Support Files/Pods-SimpleIOSApp/Pods-SimpleIOSApp-frameworks.sh\""
+      script_phase.shell_script = "\"${PODS_ROOT}/Target Support Files/Pods-HuiHuiManao/Pods-HuiHuiManao-frameworks.sh\""
       script_phase.shell_path = '/bin/sh'
     end
 
