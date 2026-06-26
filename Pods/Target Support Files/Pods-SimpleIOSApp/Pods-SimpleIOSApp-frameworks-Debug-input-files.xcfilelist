@@ -1,0 +1,4 @@
+${PODS_ROOT}/Target Support Files/Pods-SimpleIOSApp/Pods-SimpleIOSApp-frameworks.sh
+${BUILT_PRODUCTS_DIR}/Porcupine-iOS/Porcupine.framework
+${BUILT_PRODUCTS_DIR}/ios-voice-processor/ios_voice_processor.framework
+${PODS_XCFRAMEWORKS_BUILD_DIR}/Porcupine-iOS/PvPorcupine.framework/PvPorcupine
