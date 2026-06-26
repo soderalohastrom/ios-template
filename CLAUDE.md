@@ -21,8 +21,8 @@ User taps mic → STT → Send to Convex → AI analysis (Hawaiian zones, todos)
 
 ```bash
 # Build/run
-open SimpleIOSApp.xcodeproj
-xcodebuild -project SimpleIOSApp.xcodeproj -scheme SimpleIOSApp -destination 'platform=iOS Simulator,name=iPhone 15' build
+open HuiHuiManao.xcworkspace
+xcodebuild -workspace HuiHuiManao.xcworkspace -scheme HuiHuiManao -destination 'platform=iOS Simulator,name=iPhone 15' build
 
 # Convex
 npx convex dev

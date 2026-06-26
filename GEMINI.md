@@ -29,13 +29,13 @@ To build and run the project, you will need Xcode and the iOS SDK.
 
 1.  **Open the project in Xcode:**
     ```bash
-    open SimpleIOSApp.xcodeproj
+    open HuiHuiManao.xcworkspace
     ```
 
 2.  **Build the project:**
     You can build the project from the command line using `xcodebuild`:
     ```bash
-    xcodebuild -project SimpleIOSApp.xcodeproj -scheme SimpleIOSApp -destination 'platform=iOS Simulator,name=iPhone 15' build
+    xcodebuild -workspace HuiHuiManao.xcworkspace -scheme HuiHuiManao -destination 'platform=iOS Simulator,name=iPhone 15' build
     ```
 
 3.  **Run the app:**
