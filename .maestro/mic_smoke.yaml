@@ -1,0 +1,47 @@
+# Smoke test — HuiHui Manaʻo launches and the capture screen renders its core controls.
+#
+# Runs on the iOS Simulator only (Maestro does not support physical iOS devices).
+# IMPORTANT: use an iOS 26.x simulator — Maestro 2.6.1's driver does NOT work on the
+# iOS 27.0 sim (driver port unreachable → it sees SpringBoard). First run after a fresh
+# sim erase may fail "iOS driver not ready in time"; just run it again.
+#
+# Scope: this intentionally does NOT assert a transcription. On the Simulator the
+# on-device speech model (com.apple.speech.automaticspeechrecognition) is absent, so
+# tapping record starts AVAudioEngine then aborts in ~15ms with an empty transcript —
+# a Simulator limitation, not an app bug (verified working on a real iPhone, where the
+# HQ model loads and recognizes). To test real speech-to-text, run on a device by hand.
+#
+# Run:  maestro test .maestro/mic_smoke.yaml
+#  or via Maestro MCP: run { dir: ".maestro", include_tags: ["smoke"] }
+
+appId: com.paumaluinnovations.huihui-manao
+tags:
+  - smoke
+---
+# Launch with mic + speech pre-granted so no system dialog blocks the run.
+- launchApp:
+    permissions:
+      all: allow
+# Ride out the cold start (speech / Convex / audio init). On a freshly booted sim the
+# first launch is slow, so wait for the mic rather than asserting instantly.
+- extendedWaitUntil:
+    visible: "microphone"
+    timeout: 60000
+
+# Main capture UI is present: tab bar + activity-mode selector.
+- assertVisible: "Timeline"
+- assertVisible: "Search"
+- assertVisible: "ToDos"
+- assertVisible: "Clips"
+- assertVisible: "Awaken"
+- assertVisible: "Goodnight"
+
+# Exercise the record control (start -> stop). On the Simulator this round-trips back
+# to idle (see scope note above); we assert the button survives, not a transcript.
+- tapOn: "microphone"
+- tapOn: "microphone"
+- assertVisible: "microphone"
+
+# Selecting an activity mode is interactive and must not crash or navigate away.
+- tapOn: "Goodnight"
+- assertVisible: "microphone"
