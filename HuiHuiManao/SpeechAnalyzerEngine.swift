@@ -1,21 +1,23 @@
 // SpeechAnalyzerEngine.swift
 // iOS 26+ SpeechAnalyzer/SpeechTranscriber engine
 //
-// SpeechAnalyzer APIs require iOS 26 SDK (Xcode 26 / Swift 6.2).
-// This file compiles as empty on older toolchains.
-// Remove the #if guard when Xcode 26 is the minimum supported toolchain.
+// SpeechAnalyzer APIs require iOS 26 SDK (Xcode 26 / Swift 6.2 compiler).
+// Gated on the compiler version (not language mode) so it activates under the
+// Xcode 27 / Swift 6.4 toolchain while the app stays in Swift 5 language mode.
+// This file compiles as empty on older toolchains (Xcode < 26).
 
 import Foundation
 import Speech
 import AVFoundation
 
-#if swift(>=6.2)
+#if compiler(>=6.2)
 
 @available(iOS 26.0, *)
 @MainActor
 class SpeechAnalyzerEngine: NSObject, SpeechEngine {
 
     weak var delegate: SpeechEngineDelegate?
+    var audioBufferHandler: ((AVAudioPCMBuffer, AVAudioTime) -> Void)?
     private(set) var isRecording = false
     let engineName = "SpeechAnalyzer"
 
@@ -25,8 +27,9 @@ class SpeechAnalyzerEngine: NSObject, SpeechEngine {
     private var inputContinuation: AsyncStream<AnalyzerInput>.Continuation?
     private var analysisTask: Task<Void, Never>?
     private var resultsTask: Task<Void, Never>?
-    private var audioConverter: AVAudioConverter?
     private var targetFormat: AVAudioFormat?
+    private var finalizedTranscript = ""
+    private var lastFinalPhrase = ""
 
     private let locale: Locale
 
@@ -80,6 +83,8 @@ class SpeechAnalyzerEngine: NSObject, SpeechEngine {
         resultsTask = nil
         analyzer = nil
         transcriber = nil
+        finalizedTranscript = ""
+        lastFinalPhrase = ""
 
         delegate?.speechEngine(self, didChangeRecordingState: false)
     }
@@ -131,14 +136,44 @@ class SpeechAnalyzerEngine: NSObject, SpeechEngine {
             do {
                 for try await result in transcriber.results {
                     guard let self = self else { return }
-                    let text = result.text.description
-                    self.delegate?.speechEngine(self, didUpdateTranscript: text, isFinal: false)
+                    // SpeechTranscriber sends per-phrase results: volatile ones refine in
+                    // place, then a final result commits that range. Accumulate finalized
+                    // phrases and append the current volatile tail so earlier phrases aren't lost.
+                    let phrase = String(result.text.characters)
+                    if result.isFinal {
+                        let normalizedPhrase = Self.normalizedTranscript(phrase)
+                        guard !normalizedPhrase.isEmpty, normalizedPhrase != self.lastFinalPhrase else {
+                            continue
+                        }
+
+                        self.lastFinalPhrase = normalizedPhrase
+                        self.finalizedTranscript = Self.appendingPhrase(normalizedPhrase, to: self.finalizedTranscript)
+                        self.delegate?.speechEngine(self, didUpdateTranscript: self.finalizedTranscript, isFinal: true)
+                    } else {
+                        let transcript = Self.appendingPhrase(phrase, to: self.finalizedTranscript)
+                        self.delegate?.speechEngine(self, didUpdateTranscript: transcript, isFinal: false)
+                    }
                 }
             } catch {
                 guard let self = self else { return }
                 self.delegate?.speechEngine(self, didEncounterError: error)
             }
         }
+    }
+
+    private static func appendingPhrase(_ phrase: String, to transcript: String) -> String {
+        let trimmedPhrase = phrase.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedPhrase.isEmpty else { return transcript }
+        guard !transcript.isEmpty else { return trimmedPhrase }
+
+        let separator = transcript.last?.isWhitespace == true ? "" : " "
+        return transcript + separator + trimmedPhrase
+    }
+
+    private static func normalizedTranscript(_ transcript: String) -> String {
+        transcript
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
     }
 
     private func startAudioSession() throws {
@@ -152,51 +187,101 @@ class SpeechAnalyzerEngine: NSObject, SpeechEngine {
         let inputNode = audioEngine.inputNode
         let inputFormat = inputNode.outputFormat(forBus: 0)
 
-        // Convert audio format if needed for SpeechAnalyzer
-        if let targetFormat = targetFormat {
-            let needsConversion = inputFormat.sampleRate != targetFormat.sampleRate ||
-                inputFormat.channelCount != targetFormat.channelCount ||
-                inputFormat.commonFormat != targetFormat.commonFormat
-            if needsConversion {
-                audioConverter = AVAudioConverter(from: inputFormat, to: targetFormat)
-            }
+        guard let targetFormat else {
+            throw NSError(domain: "SpeechAnalyzerEngine", code: 3,
+                          userInfo: [NSLocalizedDescriptionKey: "SpeechAnalyzer audio format is unavailable"])
         }
 
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { [weak self] buffer, _ in
-            guard let self = self else { return }
+        let continuation = inputContinuation
+        let audioBufferHandler = audioBufferHandler
 
-            // Audio level reporting
-            if let channelData = buffer.floatChannelData?[0] {
-                let level = 20.0 * log10(abs(channelData.pointee))
-                DispatchQueue.main.async {
-                    self.delegate?.speechEngine(self, didUpdateAudioLevel: level)
+        if #available(iOS 27.0, *) {
+            let inputConverter = AnalyzerInputConverter(analyzerFormat: targetFormat)
+
+            inputNode.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { [weak self] buffer, time in
+                audioBufferHandler?(buffer, time)
+                self?.reportAudioLevel(from: buffer)
+
+                do {
+                    let inputs = try inputConverter.convert(buffer, at: nil)
+                    for input in inputs {
+                        continuation?.yield(input)
+                    }
+                } catch {
+                    Task { @MainActor [weak self] in
+                        guard let self = self else { return }
+                        self.delegate?.speechEngine(self, didEncounterError: error)
+                    }
                 }
             }
+        } else {
+            let converter = Self.makeAudioConverter(from: inputFormat, to: targetFormat)
 
-            // Convert format if needed, then feed to analyzer
-            let inputBuffer: AVAudioPCMBuffer
-            if let converter = self.audioConverter, let targetFormat = self.targetFormat,
-               let converted = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: buffer.frameCapacity) {
-                var error: NSError?
-                let inputBlock: AVAudioConverterInputBlock = { _, outStatus in
-                    outStatus.pointee = .haveData
-                    return buffer
+            inputNode.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { [weak self] buffer, time in
+                audioBufferHandler?(buffer, time)
+                self?.reportAudioLevel(from: buffer)
+
+                let inputBuffer: AVAudioPCMBuffer
+                if let converter,
+                   let converted = Self.convert(buffer, with: converter, to: targetFormat) {
+                    inputBuffer = converted
+                } else {
+                    inputBuffer = buffer
                 }
-                converter.convert(to: converted, error: &error, withInputFrom: inputBlock)
-                if error != nil { return }
-                inputBuffer = converted
-            } else {
-                inputBuffer = buffer
-            }
 
-            let input = AnalyzerInput(buffer: inputBuffer)
-            self.inputContinuation?.yield(input)
+                continuation?.yield(AnalyzerInput(buffer: inputBuffer))
+            }
         }
 
         audioEngine.prepare()
         try audioEngine.start()
         self.audioEngine = audioEngine
     }
+
+    private nonisolated func reportAudioLevel(from buffer: AVAudioPCMBuffer) {
+        if let channelData = buffer.floatChannelData?[0] {
+            let sample = abs(channelData.pointee)
+            let level = sample > 0 ? 20.0 * log10(sample) : -160.0
+            if level.isFinite {
+                Task { @MainActor [weak self] in
+                    guard let self = self else { return }
+                    self.delegate?.speechEngine(self, didUpdateAudioLevel: level)
+                }
+            }
+        }
+    }
+
+    private static func makeAudioConverter(from inputFormat: AVAudioFormat, to targetFormat: AVAudioFormat) -> AVAudioConverter? {
+        let needsConversion = inputFormat.sampleRate != targetFormat.sampleRate ||
+            inputFormat.channelCount != targetFormat.channelCount ||
+            inputFormat.commonFormat != targetFormat.commonFormat
+
+        guard needsConversion else {
+            return nil
+        }
+
+        return AVAudioConverter(from: inputFormat, to: targetFormat)
+    }
+
+    private static func convert(
+        _ buffer: AVAudioPCMBuffer,
+        with converter: AVAudioConverter,
+        to targetFormat: AVAudioFormat
+    ) -> AVAudioPCMBuffer? {
+        let ratio = targetFormat.sampleRate / buffer.format.sampleRate
+        let capacity = AVAudioFrameCount((Double(buffer.frameLength) * ratio).rounded(.up)) + 1
+        guard let converted = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity) else {
+            return nil
+        }
+
+        var error: NSError?
+        let inputBlock: AVAudioConverterInputBlock = { _, outStatus in
+            outStatus.pointee = .haveData
+            return buffer
+        }
+        converter.convert(to: converted, error: &error, withInputFrom: inputBlock)
+        return error == nil ? converted : nil
+    }
 }
 
-#endif // swift(>=6.2)
+#endif // compiler(>=6.2)

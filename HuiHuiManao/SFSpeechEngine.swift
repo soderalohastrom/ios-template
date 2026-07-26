@@ -8,6 +8,7 @@ import AVFoundation
 class SFSpeechEngine: NSObject, SpeechEngine, SFSpeechRecognizerDelegate {
 
     weak var delegate: SpeechEngineDelegate?
+    var audioBufferHandler: ((AVAudioPCMBuffer, AVAudioTime) -> Void)?
     private(set) var isRecording = false
     let engineName = "SFSpeechRecognizer"
 
@@ -31,13 +32,20 @@ class SFSpeechEngine: NSObject, SpeechEngine, SFSpeechRecognizerDelegate {
     // MARK: - SpeechEngine
 
     func requestPermissions(completion: @escaping (Bool) -> Void) {
-        SFSpeechRecognizer.requestAuthorization { [weak self] authStatus in
+        SFSpeechRecognizer.requestAuthorization { authStatus in
             guard authStatus == .authorized else {
                 DispatchQueue.main.async { completion(false) }
                 return
             }
-            AVAudioSession.sharedInstance().requestRecordPermission { granted in
-                DispatchQueue.main.async { completion(granted) }
+
+            if #available(iOS 17.0, *) {
+                AVAudioApplication.requestRecordPermission { granted in
+                    DispatchQueue.main.async { completion(granted) }
+                }
+            } else {
+                AVAudioSession.sharedInstance().requestRecordPermission { granted in
+                    DispatchQueue.main.async { completion(granted) }
+                }
             }
         }
     }
@@ -102,9 +110,11 @@ class SFSpeechEngine: NSObject, SpeechEngine, SFSpeechRecognizerDelegate {
             return
         }
 
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak self] buffer, _ in
+        let audioBufferHandler = audioBufferHandler
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak self] buffer, time in
             guard let self = self else { return }
             request.append(buffer)
+            audioBufferHandler?(buffer, time)
 
             // Calculate audio level
             if let channelData = buffer.floatChannelData?[0] {

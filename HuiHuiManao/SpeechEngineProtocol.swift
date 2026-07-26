@@ -7,6 +7,7 @@ import AVFoundation
 
 /// Callback-based delegate for speech engine events.
 /// Using delegate (not Combine) to match UIKit ViewController pattern.
+@MainActor
 protocol SpeechEngineDelegate: AnyObject {
     /// Called on each partial or final transcript update
     func speechEngine(_ engine: any SpeechEngine, didUpdateTranscript text: String, isFinal: Bool)
@@ -21,8 +22,10 @@ protocol SpeechEngineDelegate: AnyObject {
 }
 
 /// Contract for swappable speech recognition engines.
+@MainActor
 protocol SpeechEngine: AnyObject {
     var delegate: SpeechEngineDelegate? { get set }
+    var audioBufferHandler: ((AVAudioPCMBuffer, AVAudioTime) -> Void)? { get set }
     var isRecording: Bool { get }
     var engineName: String { get }
 
@@ -57,8 +60,14 @@ extension SFSpeechRecognizer {
 extension AVAudioSession {
     func hasPermissionToRecord() async -> Bool {
         await withCheckedContinuation { continuation in
-            requestRecordPermission { granted in
-                continuation.resume(returning: granted)
+            if #available(iOS 17.0, *) {
+                AVAudioApplication.requestRecordPermission { granted in
+                    continuation.resume(returning: granted)
+                }
+            } else {
+                requestRecordPermission { granted in
+                    continuation.resume(returning: granted)
+                }
             }
         }
     }

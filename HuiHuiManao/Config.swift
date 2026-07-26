@@ -36,6 +36,15 @@ struct Config {
     /// Locale for speech recognition
     static let speechLocale = Locale(identifier: "en-US")
 
+    /// Keep disabled until audio file capture is fed from the same STT audio stream.
+    static let enableParallelAudioClipRecording = false
+
+    /// Write local audio clips from the same audio stream used by STT.
+    static let enableAudioClipRecording = true
+
+    /// Local clips below this size are treated as broken recorder artifacts.
+    static let minimumLocalAudioClipBytes: Int64 = 1_024
+
     // MARK: - Development vs Production
     
     #if DEBUG

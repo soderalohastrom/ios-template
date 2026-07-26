@@ -2,6 +2,69 @@ import UIKit
 import Speech
 import AVFoundation
 
+private final class AudioClipFileWriter {
+    private let lock = NSLock()
+    private var audioFile: AVAudioFile?
+    private var filename = ""
+    private var startedAt: Date?
+
+    func start(filename: String) {
+        lock.lock()
+        self.filename = filename
+        startedAt = Date()
+        audioFile = nil
+        lock.unlock()
+    }
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+        lock.lock()
+        defer { lock.unlock() }
+
+        guard !filename.isEmpty else { return }
+
+        do {
+            if audioFile == nil {
+                let fileURL = Self.documentsDirectory.appendingPathComponent(filename)
+                audioFile = try AVAudioFile(forWriting: fileURL, settings: buffer.format.settings)
+            }
+
+            try audioFile?.write(from: buffer)
+        } catch {
+            print("AudioClip writer error: \(error)")
+            audioFile = nil
+            filename = ""
+            startedAt = nil
+        }
+    }
+
+    func stop() -> (filename: String, duration: TimeInterval)? {
+        lock.lock()
+        defer { lock.unlock() }
+
+        let finalFilename = filename
+        let duration = startedAt.map { Date().timeIntervalSince($0) } ?? 0
+        audioFile = nil
+        filename = ""
+        startedAt = nil
+
+        guard !finalFilename.isEmpty else { return nil }
+
+        let fileURL = Self.documentsDirectory.appendingPathComponent(finalFilename)
+        let fileSize = (((try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size]) as? NSNumber)?.int64Value) ?? 0
+        guard fileSize >= Config.minimumLocalAudioClipBytes else {
+            try? FileManager.default.removeItem(at: fileURL)
+            print("AudioClip writer discarded invalid file: \(finalFilename) (\(fileSize) bytes)")
+            return nil
+        }
+
+        return (finalFilename, duration)
+    }
+
+    private static var documentsDirectory: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    }
+}
+
 class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
     
     // MARK: - UI Components
@@ -94,6 +157,8 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
     
     // MARK: - Speech Engine (protocol-based, supports future SpeechAnalyzer)
     private var speechEngine: (any SpeechEngine)!
+    private var hasRetriedWithFallbackSpeechEngine = false
+    private var lastAcceptedTranscript = ""
     
     private var isRecording = false
     private var pulseAnimator: UIViewPropertyAnimator?
@@ -108,8 +173,8 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
     private var mobileContextCollector = MobileContextCollector()
     private var speechConfidence: Float = 0.0
 
-    // Audio file recording (parallel to STT)
-    private var audioRecorder: AVAudioRecorder?
+    // Audio file writing fed by the active STT audio stream.
+    private let audioClipFileWriter = AudioClipFileWriter()
     private var currentAudioFilename: String = ""
     
     // MARK: - Wake Word Integration
@@ -154,7 +219,7 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
     
     /// Creates the best available speech engine with runtime fallback
     private static func createSpeechEngine() -> any SpeechEngine {
-        #if swift(>=6.2)
+        #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             if SpeechTranscriber.isAvailable {
                 print("Using SpeechAnalyzer engine (iOS 26+)")
@@ -162,7 +227,10 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
             }
         }
         #endif
-        // Fallback to enhanced SFSpeechRecognizer
+        return createFallbackSpeechEngine()
+    }
+
+    private static func createFallbackSpeechEngine() -> SFSpeechEngine {
         let engine = SFSpeechEngine(locale: Config.speechLocale)
         engine.prefersOnDevice = Config.preferOnDeviceSpeech
         print("Using SFSpeechRecognizer engine (enhanced)")
@@ -478,6 +546,8 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
             pendingSessionClosureTrigger = nil
             currentTranscriptionText = ""
             speechConfidence = 0.0
+            hasRetriedWithFallbackSpeechEngine = false
+            lastAcceptedTranscript = ""
             transcriptTextView.text = ""
             mobileContextCollector.startRecordingSession()
             speechEngine.startRecording()
@@ -488,79 +558,37 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
     // MARK: - Audio File Recording (parallel to STT)
 
     private func startAudioFileRecording() {
-        let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        currentAudioFilename = generateAudioFilename()
-        let audioURL = documentsPath.appendingPathComponent(currentAudioFilename)
-
-        let settings: [String: Any] = [
-            AVFormatIDKey: kAudioFormatMPEG4AAC,
-            AVSampleRateKey: 16000,
-            AVNumberOfChannelsKey: 1,
-            AVEncoderBitRateKey: 64000
-        ]
-
-        do {
-            let audioSession = AVAudioSession.sharedInstance()
-            
-            // If session is already active (speech engine has it), don't re-activate — just configure.
-            // If session is not active, activate it.
-            if !audioSession.isOtherAudioPlaying {
-                try audioSession.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth, .mixWithOthers])
-                try audioSession.setActive(true)
-            }
-            
-            audioRecorder = try AVAudioRecorder(url: audioURL, settings: settings)
-            
-            guard audioRecorder?.prepareToRecord() == true else {
-                print("❌ AudioRecorder: prepareToRecord() failed")
-                audioRecorder = nil
-                return
-            }
-            
-            audioRecorder?.record()
-            print("🎙 Audio file recording started: \(currentAudioFilename)")
-        } catch {
-            print("❌ AudioRecorder setup error: \(error)")
-            audioRecorder = nil
+        guard Config.enableAudioClipRecording else {
+            currentAudioFilename = ""
+            return
         }
+
+        currentAudioFilename = generateAudioFilename()
+        audioClipFileWriter.start(filename: currentAudioFilename)
+        print("Audio clip writing started from STT stream: \(currentAudioFilename)")
     }
 
     private func stopAudioFileRecording() -> (filename: String, duration: TimeInterval)? {
-        guard !currentAudioFilename.isEmpty else { return nil }
-        
-        guard let recorder = audioRecorder, recorder.isRecording else {
-            print("🎙 Audio recorder was not active — saving clip metadata anyway")
-            let filename = currentAudioFilename
+        guard Config.enableAudioClipRecording else {
             currentAudioFilename = ""
-            audioRecorder = nil
-            return (filename, 0)
+            return nil
         }
-        
-        let duration = recorder.currentTime
-        recorder.stop()
-        audioRecorder = nil
-        
-        // Only deactivate if no other audio is playing (speech engine may still hold the session)
-        do {
-            let audioSession = AVAudioSession.sharedInstance()
-            if !audioSession.isOtherAudioPlaying {
-                try audioSession.setActive(false, options: .notifyOthersOnDeactivation)
-            }
-        } catch {
-            print("⚠️ AVAudioSession deactivation error: \(error)")
+
+        guard let result = audioClipFileWriter.stop() else {
+            print("Audio clip writer did not produce a valid local file")
+            return nil
         }
-        
-        print("🎙 Audio file recording stopped: \(currentAudioFilename) (\(String(format: "%.1f", duration))s)")
-        let filename = currentAudioFilename
+
+        print("Audio clip writing stopped: \(result.filename) (\(String(format: "%.1f", result.duration))s)")
         currentAudioFilename = ""
-        return (filename, duration)
+        return result
     }
 
     private func generateAudioFilename() -> String {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
         let timestamp = formatter.string(from: Date())
-        return "\(timestamp)_ios_app.m4a"
+        return "\(timestamp)_ios_app.caf"
     }
 
     @objc private func menuTapped() {
@@ -577,7 +605,7 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
     // MARK: - Permissions
     private func setupSpeechEngine() {
         speechEngine = Self.createSpeechEngine()
-        speechEngine.delegate = self
+        configureSpeechEngine(speechEngine)
         speechEngine.requestPermissions { [weak self] granted in
             if !granted {
                 self?.showPermissionAlert(
@@ -586,6 +614,34 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
                 )
             }
         }
+    }
+
+    private func configureSpeechEngine(_ engine: any SpeechEngine) {
+        engine.delegate = self
+        let audioClipFileWriter = audioClipFileWriter
+        engine.audioBufferHandler = { buffer, _ in
+            audioClipFileWriter.append(buffer)
+        }
+    }
+
+    private func retryWithFallbackSpeechEngine(after error: Error, from failedEngine: any SpeechEngine) -> Bool {
+        guard failedEngine.engineName == SpeechEngineType.speechAnalyzer.rawValue,
+              (speechEngine as AnyObject) === (failedEngine as AnyObject),
+              !hasRetriedWithFallbackSpeechEngine,
+              isRecording || failedEngine.isRecording else {
+            return false
+        }
+
+        hasRetriedWithFallbackSpeechEngine = true
+        failedEngine.stopRecording()
+
+        let fallbackEngine = Self.createFallbackSpeechEngine()
+        configureSpeechEngine(fallbackEngine)
+        speechEngine = fallbackEngine
+
+        print("Retrying with SFSpeechRecognizer after SpeechAnalyzer error: \(error.localizedDescription)")
+        fallbackEngine.startRecording()
+        return true
     }
 
     private func showPermissionAlert(title: String, message: String) {
@@ -757,6 +813,12 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
     }
     
     private func processTranscriptionForStopWords(_ transcription: String) {
+        let normalizedTranscript = normalizeTranscript(transcription)
+        guard !normalizedTranscript.isEmpty, normalizedTranscript != lastAcceptedTranscript else {
+            return
+        }
+
+        lastAcceptedTranscript = normalizedTranscript
         let result = stopWordParser.parseTranscription(transcription)
         
         if let stopWord = result.stopWord {
@@ -804,6 +866,12 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
             updateTranscriptDisplay(result.cleanedText)
         }
     }
+
+    private func normalizeTranscript(_ transcription: String) -> String {
+        transcription
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+    }
 }
 
 // MARK: - SpeechEngineDelegate
@@ -811,6 +879,10 @@ class ModernRecordingViewController: UIViewController, WakeWordManagerDelegate {
 extension ModernRecordingViewController: SpeechEngineDelegate {
 
     func speechEngine(_ engine: any SpeechEngine, didUpdateTranscript text: String, isFinal: Bool) {
+        guard (speechEngine as AnyObject) === (engine as AnyObject) else {
+            return
+        }
+
         processTranscriptionForStopWords(text)
     }
 
@@ -867,11 +939,14 @@ extension ModernRecordingViewController: SpeechEngineDelegate {
 
     func speechEngine(_ engine: any SpeechEngine, didEncounterError error: Error) {
         print("Speech engine error (\(engine.engineName)): \(error)")
-        DispatchQueue.main.async {
-            self.updateRecordingUI(recording: false)
-            self.transcriptContainer.isHidden = false
-            self.transcriptTextView.text = error.localizedDescription
+
+        if retryWithFallbackSpeechEngine(after: error, from: engine) {
+            return
         }
+
+        updateRecordingUI(recording: false)
+        transcriptContainer.isHidden = false
+        transcriptTextView.text = error.localizedDescription
     }
 }
 

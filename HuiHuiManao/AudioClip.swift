@@ -6,7 +6,7 @@ import SwiftData
 final class AudioClip {
     var id: UUID
     var sourceChannel: String  // "ios_app" | "whatsapp" | "telegram" | "sms_paste" | "sendto"
-    var audioFilename: String  // e.g. "2026-04-05_14-34-00_call-dr-patel.m4a"
+    var audioFilename: String  // e.g. "2026-04-05_14-34-00_ios_app.caf"
     var transcript: String?
     var capturedAt: Date
     var cloudSynced: Bool

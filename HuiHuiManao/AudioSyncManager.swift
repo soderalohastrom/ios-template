@@ -16,6 +16,11 @@ final class AudioSyncManager {
     private init() {}
 
     func syncPendingClips() async {
+        let removedCount = AudioClipPersistenceManager.shared.cleanupInvalidLocalClips()
+        if removedCount > 0 {
+            print("🧹 AudioSync removed \(removedCount) invalid local clip(s) before sync")
+        }
+
         let pending = AudioClipPersistenceManager.shared.getUnsyncedClips()
         print("📤 AudioSync: \(pending.count) pending clip(s), target: \(Config.audioConvexDeploymentURL)")
         guard !pending.isEmpty else { return }
@@ -62,10 +67,9 @@ final class AudioSyncManager {
 
         // ── Step 2: POST audio file directly to upload URL ─────────────────────
         print("   Step 2: POST audio file to signed URL")
-        let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let fileURL = documentsPath.appendingPathComponent(clip.audioFilename)
+        let fileURL = AudioClipPersistenceManager.shared.localFileURL(for: clip)
 
-        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+        guard AudioClipPersistenceManager.shared.hasValidLocalAudioFile(for: clip) else {
             throw AudioSyncError.fileNotFound(clip.audioFilename)
         }
 
@@ -74,7 +78,7 @@ final class AudioSyncManager {
 
         var uploadRequest = URLRequest(url: URL(string: uploadURL)!)
         uploadRequest.httpMethod = "POST"
-        uploadRequest.setValue("audio/mp4", forHTTPHeaderField: "Content-Type")
+        uploadRequest.setValue(contentType(for: fileURL), forHTTPHeaderField: "Content-Type")
         uploadRequest.httpBody = fileData
         uploadRequest.timeoutInterval = 120 // 2-minute Convex upload timeout
 
@@ -117,6 +121,19 @@ final class AudioSyncManager {
             throw AudioSyncError.uploadFailed("Step 3 failed: HTTP \(code) — \(body)")
         }
         print("   Step 3 ✅ audioClip record saved to Convex")
+    }
+
+    private func contentType(for fileURL: URL) -> String {
+        switch fileURL.pathExtension.lowercased() {
+        case "caf":
+            return "audio/x-caf"
+        case "m4a", "mp4":
+            return "audio/mp4"
+        case "wav":
+            return "audio/wav"
+        default:
+            return "application/octet-stream"
+        }
     }
 }
 

@@ -70,6 +70,58 @@ final class AudioClipPersistenceManager {
         return (try? ctx.fetch(descriptor)) ?? []
     }
 
+    func localFileURL(for clip: AudioClip) -> URL {
+        let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return documentsPath.appendingPathComponent(clip.audioFilename)
+    }
+
+    func localFileSize(for clip: AudioClip) -> Int64? {
+        let fileURL = localFileURL(for: clip)
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            return nil
+        }
+
+        return ((try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size]) as? NSNumber)?.int64Value
+    }
+
+    func hasValidLocalAudioFile(for clip: AudioClip) -> Bool {
+        guard let size = localFileSize(for: clip) else {
+            return false
+        }
+
+        return size >= Config.minimumLocalAudioClipBytes
+    }
+
+    @discardableResult
+    func cleanupInvalidLocalClips() -> Int {
+        guard let ctx = modelContext else { return 0 }
+
+        let clips = fetchAllClips()
+        var removedCount = 0
+
+        for clip in clips where !hasValidLocalAudioFile(for: clip) {
+            let fileURL = localFileURL(for: clip)
+            if FileManager.default.fileExists(atPath: fileURL.path) {
+                try? FileManager.default.removeItem(at: fileURL)
+            }
+
+            ctx.delete(clip)
+            removedCount += 1
+            print("🧹 Removed invalid AudioClip row: \(clip.audioFilename)")
+        }
+
+        if removedCount > 0 {
+            do {
+                try ctx.save()
+                print("🧹 Cleaned up \(removedCount) invalid local audio clip(s)")
+            } catch {
+                print("❌ AudioClip cleanup save error: \(error)")
+            }
+        }
+
+        return removedCount
+    }
+
     func markSynced(_ clip: AudioClip) {
         clip.cloudSynced = true
         clip.cloudSyncedAt = Date()
@@ -90,8 +142,7 @@ final class AudioClipPersistenceManager {
 
         if let expired = try? ctx.fetch(syncedDescriptor) {
             for clip in expired {
-                let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-                let fileURL = documentsPath.appendingPathComponent(clip.audioFilename)
+                let fileURL = localFileURL(for: clip)
                 try? FileManager.default.removeItem(at: fileURL)
                 ctx.delete(clip)
                 print("🗑 Purged expired synced clip: \(clip.audioFilename)")
